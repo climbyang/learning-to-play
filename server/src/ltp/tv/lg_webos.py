@@ -69,6 +69,10 @@ async def _default_factory(ip: str, **kwargs: Any) -> Any:
     return await WebOsClient.create(ip, **kwargs)
 
 
+class _DeadlineExceeded(asyncio.TimeoutError):
+    """Our own deadline passed, as opposed to a timeout raised inside the library."""
+
+
 class LGWebOSController:
     def __init__(self, ip: str, client_key: str | None, *, allow_pairing: bool = False,
                  client_factory: ClientFactory | None = None,
@@ -155,7 +159,9 @@ class LGWebOSController:
             raise
         if not done:
             self._give_up(task)
-            raise asyncio.TimeoutError(f"{what} did not finish within {self._lifecycle_timeout:g}s")
+            raise _DeadlineExceeded(f"{what} did not finish within {self._lifecycle_timeout:g}s")
+        if task.cancelled():
+            raise ConnectionError(f"{what} was cancelled by the library")
         task.result()
 
     def _give_up(self, task: asyncio.Future) -> None:
@@ -176,7 +182,19 @@ class LGWebOSController:
     async def _request(self, uri: str, payload: dict | None = None) -> dict:
         if self._client is None:
             raise ConnectionError("not connected")
-        return await asyncio.wait_for(self._client.request(uri, payload), self._timeout)
+        return await self._call(self._client.request(uri, payload))
+
+    async def _call(self, coro: Any) -> Any:
+        """Await a library call with a timeout. When the socket drops, the library cancels
+        the calls in flight; report that as a lost connection, because a CancelledError
+        would look like a shutdown and stop the daemon."""
+        try:
+            return await asyncio.wait_for(coro, self._timeout)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None and task.cancelling():
+                raise  # we are the ones being cancelled
+            raise ConnectionError("TV connection lost during a request") from None
 
     async def _refresh_launch_points(self) -> set[str] | None:
         """List launch points; on success replace (not merge) the title map so removed apps
@@ -210,7 +228,7 @@ class LGWebOSController:
         try:
             await self._bounded(client.connect(), "TV connect")
         except BaseException as exc:
-            if isinstance(exc, asyncio.TimeoutError):
+            if isinstance(exc, _DeadlineExceeded):
                 log.warning("TV connect hung; abandoning that connection attempt")
             await asyncio.shield(self._abandon(client))
             raise
@@ -294,4 +312,4 @@ class LGWebOSController:
     async def power_off(self) -> None:
         if self._client is None:
             raise ConnectionError("not connected")
-        await asyncio.wait_for(self._client.power_off(), self._timeout)
+        await self._call(self._client.power_off())

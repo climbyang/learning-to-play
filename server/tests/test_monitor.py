@@ -908,3 +908,17 @@ async def test_quiz_app_during_curfew_gets_the_same_notice_and_power_off(tmp_pat
     clock.advance(hours=11)  # 21:00 local
     await tv.set(app_id=QUIZ)
     assert tv.powered_off == 1 and tv.toasts[-1] == CURFEW_TOAST
+
+
+async def test_adult_mode_survives_a_daemon_restart(env):
+    mon, tv, sink, clock, store, s = env
+    await tv.set(app_id=YT)
+    await mon.handle(Command(PARENT, PARENT, "adult", ""))
+    until = mon.adult_until()
+
+    tv2 = FakeTV({YT: "YouTube"})
+    mon2 = Monitor(tv2, store, sink, s, now=clock)
+    await tv2.set(app_id=YT)
+    await watch(mon2, clock, 60)
+    assert mon2.adult_until() == until
+    assert used_min(mon2, clock) == 0 and tv2.state.app_id == YT

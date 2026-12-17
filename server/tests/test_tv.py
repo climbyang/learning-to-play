@@ -372,3 +372,71 @@ async def test_adapter_installs_power_off_fix_before_connecting():
         StubClient.connect = orig
         del StubClient.set_power_state
     assert seen["patched"]
+
+
+async def test_request_cancelled_by_the_library_is_a_connection_error():
+    # When the socket drops, bscpylgtv cancels the futures of requests still in flight.
+    tv, holder = _make()
+    await tv.connect()
+
+    async def cancelled(uri, payload=None):
+        fut = asyncio.get_running_loop().create_future()
+        fut.cancel()
+        return await fut
+
+    holder["c"].request = cancelled
+    with pytest.raises(ConnectionError):
+        await tv.refresh()
+    holder["c"].power_off = lambda: cancelled("power_off")
+    with pytest.raises(ConnectionError):
+        await tv.power_off()
+
+
+async def test_connect_cancelled_inside_the_library_is_a_connection_error(monkeypatch):
+    async def cancelled(self):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(StubClient, "connect", cancelled)
+    tv, _ = _make()
+    with pytest.raises(ConnectionError):
+        await tv.connect()
+
+
+async def test_cancelling_the_caller_still_cancels_a_request():
+    tv, holder = _make()
+    await tv.connect()
+    started = asyncio.Event()
+
+    async def stuck(uri, payload=None):
+        started.set()
+        await asyncio.Event().wait()
+
+    holder["c"].request = stuck
+    task = asyncio.create_task(tv.refresh())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_unreachable_tv_is_not_logged_as_a_hang(monkeypatch, caplog):
+    # With the TV off the library itself times out; only our own deadline means a hang.
+    async def times_out(self):
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(StubClient, "connect", times_out)
+    tv, _ = _make()
+    with caplog.at_level("WARNING", logger="ltp.tv.lg_webos"), pytest.raises(asyncio.TimeoutError):
+        await tv.connect()
+    assert caplog.records == []
+
+
+async def test_hung_connect_is_logged(monkeypatch, caplog):
+    async def stuck(self):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(StubClient, "connect", stuck)
+    tv, _ = _make(lifecycle_timeout=0.05)
+    with caplog.at_level("WARNING", logger="ltp.tv.lg_webos"), pytest.raises(asyncio.TimeoutError):
+        await tv.connect()
+    assert "TV connect hung" in caplog.text

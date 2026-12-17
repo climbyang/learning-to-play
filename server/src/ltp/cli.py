@@ -1,4 +1,4 @@
-"""Command line: `ltp run | pair | smoke | status`."""
+"""Command line: `ltp run | pair | smoke | status | backup`."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from ltp.backup import DEFAULT_KEEP, create_backup
 from ltp.config import Settings, load_settings
 from ltp.policy import is_counting
 from ltp.quiz.bank import BankError, QuizBank
@@ -257,6 +258,9 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--close-app", type=int, metavar="SECONDS", default=None,
                     help="close any counting app SECONDS after it opens")
     sub.add_parser("status", help="print today's usage and recent events")
+    bp = sub.add_parser("backup", help="back up the database and generated questions")
+    bp.add_argument("--keep", type=int, default=DEFAULT_KEEP, metavar="N",
+                    help="how many backups to keep (default: %(default)s)")
     args = p.parse_args(argv)
 
     _setup_logging(args.verbose)
@@ -269,6 +273,9 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(_smoke(s, args.power_off, args.watch, args.close_app))
     elif args.cmd == "status":
         _status(s)
+    elif args.cmd == "backup":
+        print(create_backup(s.db_path, s.quiz.extra_bank_dir, s.db_path.parent / "backups",
+                            datetime.now(timezone.utc), args.keep))
 
 
 if __name__ == "__main__":

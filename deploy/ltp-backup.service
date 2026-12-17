@@ -1,0 +1,7 @@
+[Unit]
+Description=Learning-to-Play daily backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=@SERVER_DIR@
+ExecStart=@UV@ run --frozen --no-dev ltp backup

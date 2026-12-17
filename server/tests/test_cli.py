@@ -34,3 +34,13 @@ def test_write_env_key_appends(tmp_path):
     env.write_text("LG_TV_IP=1.2.3.4", encoding="utf-8")
     cli._write_env_key(env, "abc")
     assert env.read_text(encoding="utf-8").endswith("LG_TV_IP=1.2.3.4\nLG_CLIENT_KEY=abc\n")
+
+
+def test_backup_command_writes_next_to_the_database(tmp_path, monkeypatch, capsys):
+    _setup(tmp_path, monkeypatch)
+    cli.main(["status"])  # creates the database
+    capsys.readouterr()
+    cli.main(["backup"])
+    path = capsys.readouterr().out.strip()
+    assert path.endswith(".zip")
+    assert [str(p) for p in cli._settings()[0].db_path.parent.glob("backups/*")] == [path]

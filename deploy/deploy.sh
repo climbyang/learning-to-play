@@ -7,8 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UV="${HOME}/.local/bin/uv"
-UNIT_SRC="${ROOT}/deploy/ltp.service"
-UNIT_DST="${HOME}/.config/systemd/user/ltp.service"
+UNIT_DIR="${HOME}/.config/systemd/user"
 BRANCH="${BRANCH:-main}"
 
 status() {
@@ -47,8 +46,8 @@ if [[ "$(loginctl show-user "${USER}" -p Linger --value 2>/dev/null)" != "yes" ]
   echo "         run once: sudo loginctl enable-linger ${USER}" >&2
 fi
 
-mkdir -p "$(dirname "${UNIT_DST}")"
-# The unit template is filled in with sed and systemd splits ExecStart on spaces,
+mkdir -p "${UNIT_DIR}"
+# The unit templates are filled in with sed and systemd splits ExecStart on spaces,
 # so refuse paths that would need escaping instead of writing a broken unit.
 for p in "${ROOT}" "${UV}"; do
   if [[ "${p}" =~ [^A-Za-z0-9._/+-] ]]; then
@@ -56,9 +55,12 @@ for p in "${ROOT}" "${UV}"; do
     exit 1
   fi
 done
-sed -e "s#@SERVER_DIR@#${ROOT}/server#g" -e "s#@UV@#${UV}#g" "${UNIT_SRC}" > "${UNIT_DST}"
-chmod 644 "${UNIT_DST}"
+for unit in ltp.service ltp-backup.service ltp-backup.timer; do
+  sed -e "s#@SERVER_DIR@#${ROOT}/server#g" -e "s#@UV@#${UV}#g" "${ROOT}/deploy/${unit}" > "${UNIT_DIR}/${unit}"
+  chmod 644 "${UNIT_DIR}/${unit}"
+done
 systemctl --user daemon-reload
+systemctl --user enable --now ltp-backup.timer >/dev/null
 systemctl --user enable ltp.service >/dev/null
 systemctl --user restart ltp.service
 restarts_before="$(systemctl --user show ltp.service -p NRestarts --value)"

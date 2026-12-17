@@ -27,7 +27,12 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   git status --short >&2
   exit 1
 fi
+head_before="$(git rev-parse HEAD)"
 git merge --ff-only "origin/${BRANCH}"
+if [[ "$(git rev-parse HEAD)" != "${head_before}" ]]; then
+  # bash is still running the old copy of this script; start over with the new one
+  exec bash "${ROOT}/deploy/deploy.sh" "$@"
+fi
 
 cd "${ROOT}/server"
 "${UV}" sync --frozen --no-dev

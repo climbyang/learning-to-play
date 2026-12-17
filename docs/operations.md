@@ -38,6 +38,10 @@ If the key on the TV changes, for example after Developer Mode is reset, fetch i
 ## Database
 
 - SQLite lives at `server/data/ltp.db`. On start-up the schema migrates forward on its own.
+- `ltp-backup.timer` makes a backup every day at 05:00 server time. Each one is a zip in `server/data/backups/` with the database and the generated questions (`bank_extra`). The newest 30 are kept.
+- To make a backup right away, run `uv run ltp backup` in `server/`. It is safe while the service is running.
+- Backups stay on the same disk as the database. Copy them to another machine if you want to survive a disk failure.
+- To restore one: stop the service, move `ltp.db`, `ltp.db-wal`, `ltp.db-shm` and `bank_extra` out of `server/data/`, unzip the backup there, then start the service.
 - Before upgrading across a schema change, stop the service and make a backup copy with a timestamp in its name.
 - To roll back: stop the service, restore the backup, check out the matching older code, then start the service. Anything recorded after the backup is lost.
 - To archive old data, rename the file with a timestamp. Don't delete it.

@@ -4,7 +4,7 @@ The bank lives in `server/quiz/bank/` as JSON files for maths, logic (including 
 
 ## Templates and instances
 
-Each entry is a **template**. Its stable `id` is the unit for "not seen in 30 days". A template has a `subject` (`math`, `logic` or `english`), a `kind`, a `tier` (`regular` or `challenge`), a `grade`, `est_minutes` and an `answer_type`. Look at any template in the bank files for the full shape. The loader in `server/src/ltp/quiz/bank.py` is the reference for every rule below.
+Each entry is a **template**. Its stable `id` is the unit for "already asked" and "retired". A template has a `subject` (`math`, `logic` or `english`), a `kind`, a `tier` (`regular` or `challenge`), a `grade`, `est_minutes` and an `answer_type`. Look at any template in the bank files for the full shape. The loader in `server/src/ltp/quiz/bank.py` is the reference for every rule below.
 
 - **Numeric (`integer`, `decimal`).** A `prompt` with `{param}` placeholders, 1–3 `hints`, an `explanation` and a list of `instances`, each with its own `id`, `params` and `answer`. Two more fields are required:
   - `verify`: an arithmetic expression over the params. The loader evaluates it and refuses any instance whose stored answer doesn't match.
@@ -35,7 +35,7 @@ The records shipped in this repository were produced by an LLM reviewer. Treat t
 
 ## Generated questions
 
-Parents can ask for new questions from Telegram with `/quiz generate`. Nothing runs on a schedule: the daily summary only suggests a run when open mistakes have no practice variants yet or a subject is running low on unseen questions.
+Parents can ask for new questions from Telegram with `/quiz generate`. Nothing runs on a schedule: the daily summary only suggests a run when open mistakes have no practice variants yet or a subject is running low on questions that were never asked.
 
 - `server/src/ltp/quiz/generate.py` plans the run, asks the LLM (`server/src/ltp/llm.py`, DeepSeek by default, key in `DEEPSEEK_API_KEY`) and checks every candidate like the shipped bank: loader validation, the `verify` expression, python-chess for chess, no duplicate prompts. Every candidate, numeric ones included, also gets an LLM review.
 - Nothing goes live by itself. The same model writes the question, its formula and the review, so each batch waits in `pending/` until a parent checks it with `/quiz pending` and runs `/quiz publish <batch>`.

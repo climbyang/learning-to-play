@@ -33,12 +33,13 @@ An ordinary webOS app gets suspended once it leaves the foreground, and its back
 The server owns every attempt. The TV app never sees an answer, and explanations arrive only once an attempt is finished.
 
 - **One open attempt per tier.** Each device holds at most one open regular question and one open challenge question. Leaving the app, losing the network or reinstalling it brings back the same attempt with its timer and mistakes intact, so restarting never swaps the question. Unfinished attempts expire at local midnight.
-- **Picking questions.** Regular questions are drawn from templates the child hasn't solved in the last 30 days, and the same kind is avoided twice in a row where possible. The challenge is one question per day, picked from a secret seed and the date, so nobody can work out future challenges in advance.
+- **Picking questions.** Questions the child has never been asked always come first. When there are none left, questions last asked more than 30 days ago come back, and after that whatever was asked longest ago. The same kind is avoided twice in a row where possible. The challenge is one question per day and follows the same order; among equals it is picked from a secret seed and the date, so nobody can work out future challenges in advance.
+- **Retired questions.** A question the child clearly knows is retired: two clean answers at least 30 days apart if it was never missed, or mastered in the mistake book if it was. Retired questions only come back when nothing fresher is left, and then as practice without a reward. Nothing is deleted: the state is worked out from the attempt history, and a new mistake makes the question active again.
 - **Answers.** Integers are compared by value. Decimals are compared exactly, so `1.5` equals `1.50`. Multiple choice uses fixed option ids, and the order is shuffled per attempt.
 - **Mistakes.** A numeric question gets 3 tries, with a 60-second wait after each wrong one. Multiple choice forfeits the reward after one wrong answer. Ten wrong answers in a day pause the quiz for 15 minutes.
 - **Hints.** Hints come in order. Using any hint halves the reward, rounded down.
 - **Too fast.** A correct answer submitted sooner than the minimum thinking time (20 s regular, 180 s challenge) is recorded but earns nothing, and the parents are told.
-- **Mistake book.** A regular question answered wrongly, with a hint, skipped or run out of tries enters the mistake book (`server/src/ltp/quiz/mistakes.py`, derived from attempt history). It comes back 1 day later, then 3, then 7; three clean answers in a row mark it mastered, and any new slip restarts the schedule. Every third regular question of the day is a due review. A review with different numbers earns the normal reward; a template with only one version is practice and earns nothing, because its answer was already shown. The daily summary lists open, due and mastered entries and today's new mistakes.
+- **Mistake book.** A regular question answered wrongly, with a hint, skipped or run out of tries enters the mistake book (`server/src/ltp/quiz/mistakes.py`, derived from attempt history). It comes back 1 day later, then 3, then 7; three clean answers in a row mark it mastered, and any new slip restarts the schedule. Every third regular question of the day is a due review. A review with different numbers earns the normal reward; a template with only one version is practice and earns nothing, because its answer was already shown. The daily summary lists open, due and mastered entries and today's new mistakes, and names a question on the day it reaches its third mistake.
 - **Skips.** The child can skip up to 3 regular questions a day. The challenge can't be skipped.
 - **Rewards.** By default 10 minutes for a regular question and 25 for the challenge. `quiz.kind_minutes` sets a different reward for a family of regular kinds; vocabulary word sets (`vocab_*`) earn 3 minutes by default, and only when both steps are right. `quiz.kind_daily_limit` caps how many questions of a family are rewarded per day (3 word sets by default); later ones still count as practice. Rewards are capped by what is left under the daily cap. Notifications and stats always show the minutes actually credited.
 
@@ -50,7 +51,7 @@ An English reading set is a single attempt: a passage, a few comprehension quest
 - Each vocabulary card shows the word, its meaning and the sentence from the passage, followed by a check question. A wrong check sends the child back to re-read the card before trying again, with a short cooldown.
 - The set is settled only after the last card. One wrong part halves the reward. A hint halves it again. Two or more wrong parts earn nothing.
 - The minimum time for a whole set is 60 s regular and 300 s challenge.
-- A skipped or expired set shows every answer and won't come back for 30 days.
+- A skipped or expired set shows every answer and won't come back for at least 30 days.
 
 ### HTTP API
 
@@ -74,6 +75,8 @@ Requests are also rate-limited per device, separately for reads and writes. Ever
 | `/adult [minutes]`, `/kid` | Adult mode: nothing counts and nothing is enforced. It ends by itself when the TV turns off or after the given minutes (240 by default, at most 480), so the next power-on is always back in kid mode. `/kid` ends it at once |
 | `/quiz` | Today's quiz details |
 | `/quiz check` | A random live question with its answer, for spot-checking |
+| `/quiz stats` | How many questions were never asked, asked or retired, and which ones keep going wrong |
+| `/quiz stats <id>` | How often one question was asked, answered cleanly or missed |
 | `/quiz bad <id>` | Pull a question from the bank |
 | `/quiz generate` | Write new questions with an LLM: variants of open mistakes and top-ups for subjects running low. One run at a time, at most `quiz.generate_max` questions |
 | `/quiz pending` | Show generated questions waiting for approval, with their answers and one-tap publish/drop buttons per batch |

@@ -73,6 +73,16 @@ def test_plan_targets_mistakes_and_low_stock(tmp_path):
     assert sum(t.count for t in targets) <= cfg.generate_max
 
 
+def test_questions_asked_long_ago_do_not_count_as_fresh_stock(tmp_path):
+    cfg, store = setup(tmp_path, low_water=1)
+    templates = gen.read_templates(cfg.bank_dir)
+    for t in templates:
+        if t["tier"] == "regular" and t["subject"] == "math":
+            skip(store, t["id"], NOW - timedelta(days=100))
+    targets = gen.plan(templates, store, [DEV], NOW, cfg, random.Random(0))
+    assert [t.subject for t in targets if t.reason == "low_stock"] == ["math"]
+
+
 def test_run_puts_checked_and_reviewed_questions_in_pending_only(tmp_path):
     cfg, store = setup(tmp_path)
     skip(store, "math-pencils-shared", NOW - timedelta(days=1))

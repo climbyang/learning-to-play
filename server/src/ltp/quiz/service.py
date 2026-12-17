@@ -12,6 +12,7 @@ import math
 import logging
 import random
 import secrets
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -23,7 +24,7 @@ from ltp.monitor import Monitor, QuizContext
 from ltp.quiz import mistakes as mk
 from ltp.quiz import passage as ps
 from ltp.quiz.bank import WORD_SET_KIND, Instance, QuizBank, check_answer
-from ltp.store import Attempt, Store
+from ltp.store import ALL_TIME, Attempt, Store
 
 log = logging.getLogger(__name__)
 
@@ -335,10 +336,67 @@ class QuizService:
                      f"已掌握 {len(entries) - len(open_)} 题")
             if new_today:
                 text += "；今天新错：" + "、".join(new_today[:8])
+            hard = self._newly_hard(device, start, end)
+            if hard:
+                text += ("\n🧩 反复出错：" + "、".join(hard[:8])
+                         + "。可以一起讲讲，或用 /quiz bad <id> 下架")
         from ltp.quiz import generate as gen
         if (hint := gen.suggestion(self.cfg, self.store, sorted(self.cfg.tokens), end)):
             text += "\n" + hint
         return text
+
+    def _newly_hard(self, device: str, start: datetime, end: datetime) -> list[str]:
+        """Questions that reached HARD_MISTAKES between `start` and `end`."""
+        history = [a for a in self.store.attempts_since(device, "regular", ALL_TIME)
+                   if a.finished_utc is not None and a.finished_utc < end]
+        before = mk.tally([a for a in history if a.finished_utc < start])
+        return [f"{tid}（{t.mistakes} 次）" for tid, t in sorted(mk.tally(history).items())
+                if t.hard and (tid not in before or before[tid].mistakes < mk.HARD_MISTAKES)]
+
+    def stats_text(self, template_id: str = "") -> str:
+        """Usage of the whole bank, or of one question, for the parents."""
+        if template_id:
+            return self._question_stats(template_id)
+        lines = []
+        for device in sorted(self.cfg.tokens):
+            for tier in TIERS:
+                subjects = {i.template_id: i.subject for i in self._enabled(tier)}
+                seen = {k: t for k, t in self._tally(device, tier).items() if k in subjects}
+                retired = sum(1 for t in seen.values() if t.retired)
+                lines.append(f"📚 {device} {TIER_LABEL[tier]}题 {len(subjects)} 道：没出过 "
+                             f"{len(subjects) - len(seen)}，出过 {len(seen) - retired}，"
+                             f"已退役 {retired}")
+                if tier != "regular":
+                    continue
+                left = Counter(s for k, s in subjects.items() if k not in seen)
+                lines.append("没出过的：" + "，".join(
+                    f"{s} {left[s]}" for s in sorted(set(subjects.values()))))
+                hard = sorted((k for k, t in seen.items() if t.hard),
+                              key=lambda k: (-seen[k].mistakes, k))
+                if hard:
+                    lines.append("🧩 反复出错：" + "、".join(
+                        f"{k}（{seen[k].mistakes} 次）" for k in hard[:10]))
+        lines.append("单题明细：/quiz stats <id>")
+        return "\n".join(lines)
+
+    def _question_stats(self, template_id: str) -> str:
+        tier = next((t for t in TIERS for i in self.bank.instances(t)
+                     if i.template_id == template_id), None)
+        if tier is None:
+            return f"找不到 {template_id}"
+        lines = [template_id]
+        for device in sorted(self.cfg.tokens):
+            t = self._tally(device, tier).get(template_id)
+            if t is None:
+                lines.append(f"{device}：还没出过")
+                continue
+            last = t.last_utc.astimezone(self.monitor.s.timezone)
+            lines.append(f"{device}：出过 {t.asked} 次，干净答对 {t.clean} 次，"
+                         f"出错或跳过 {t.mistakes} 次，上次 {last:%m-%d}"
+                         + ("，已退役" if t.retired else ""))
+        if self.store.get_kv(DISABLED_PREFIX + template_id) is not None:
+            lines.append("已下架")
+        return "\n".join(lines)
 
     def mistake_book(self, device: str, now: datetime) -> dict[str, mk.Entry]:
         return mk.book(self.store.attempts_since(device, "regular", now - MISTAKE_HORIZON))
@@ -372,27 +430,44 @@ class QuizService:
             raise QuizUnavailable("disabled")
         if day is not None and (review := self._pick_review(device, now, day, pool)):
             return review
-        # "Seen" = any terminal attempt (its answer was revealed), not only correct ones,
-        # so skip/exhaust cannot be used to read an answer and get the item back.
-        seen = self.store.last_seen_by_template(
-            device, "regular", now - timedelta(days=self.cfg.dedup_days))
+        candidates = self._freshest(device, "regular", pool, now)
         last = self.store.last_attempt(device, "regular")
         last_kind = last.snapshot["kind"] if last is not None else None
-        unseen = [i for i in pool if i.template_id not in seen]
-        if unseen:
-            # Freshness beats kind variety.
-            candidates = [i for i in unseen if i.kind != last_kind] or unseen
-        else:
-            # Everything was seen recently: fall back to the longest-ago template(s).
-            oldest = min(seen[i.template_id] for i in pool)
-            candidates = [i for i in pool if seen[i.template_id] == oldest]
-        return self.rng.choice(candidates), None
+        # Freshness beats kind variety.
+        candidates = [c for c in candidates if c[0].kind != last_kind] or candidates
+        return self.rng.choice(candidates)
 
-    def _pick_challenge(self, day: date) -> Instance:
+    def _tally(self, device: str, tier: str) -> dict[str, mk.Tally]:
+        return mk.tally(self.store.attempts_since(device, tier, ALL_TIME))
+
+    def _freshest(self, device: str, tier: str, pool: list[Instance],
+                  now: datetime) -> list[tuple[Instance, str | None]]:
+        """The questions to pick from next, each with its review mark: never asked ones, else
+        active ones that rested for dedup_days, else whatever was asked longest ago. Retired
+        questions only turn up in that last group, marked so that they earn nothing.
+
+        "Asked" = any terminal attempt (its answer was revealed), not only correct ones,
+        so skip/exhaust cannot be used to read an answer and get the item back."""
+        seen = self._tally(device, tier)
+        never = [i for i in pool if i.template_id not in seen]
+        if never:
+            return [(i, None) for i in never]
+        rested_before = now - timedelta(days=self.cfg.dedup_days)
+        rested = [i for i in pool if not seen[i.template_id].retired
+                  and seen[i.template_id].last_utc <= rested_before]
+        if rested:
+            return [(i, None) for i in rested]
+        oldest = min(seen[i.template_id].last_utc for i in pool)
+        return [(i, "retired" if seen[i.template_id].retired else None)
+                for i in pool if seen[i.template_id].last_utc == oldest]
+
+    def _pick_challenge(self, device: str, now: datetime,
+                        day: date) -> tuple[Instance, str | None]:
         pool = self._enabled("challenge")
         if not pool:
             raise QuizUnavailable("disabled")
-        return pool[pick_challenge_index(self.seed_provider(), day, len(pool))]
+        candidates = self._freshest(device, "challenge", pool, now)
+        return candidates[pick_challenge_index(self.seed_provider(), day, len(candidates))]
 
     def _issue(self, device: str, tier: str, inst: Instance, ctx: QuizContext,
                review: str | None = None) -> Attempt:
@@ -454,7 +529,8 @@ class QuizService:
             if a is None and tier == "challenge":
                 a = next((x for x in self._today(device, ctx.day) if x.tier == "challenge"), None)
                 if a is None:
-                    a = self._issue(device, tier, self._pick_challenge(ctx.day), ctx)
+                    inst, review = self._pick_challenge(device, ctx.now, ctx.day)
+                    a = self._issue(device, tier, inst, ctx, review=review)
             elif a is None:
                 inst, review = self._pick_regular(device, ctx.now, ctx.day)
                 a = self._issue(device, tier, inst, ctx, review=review)
@@ -656,6 +732,8 @@ class QuizService:
         """Outcome and parent note for a correct answer that earns nothing by design."""
         if a.snapshot.get("review") == "practice":
             return "practice", "（错题复习，答案之前看过，这题算练习，未计入）"
+        if a.snapshot.get("review") == "retired":
+            return "practice", "（这题早就掌握，已退役，这题算练习，未计入）"
         limit = self._kind_limit_reached(a, day)
         if limit is not None:
             return "kind_cap", f"（这类题今天已奖励 {limit} 个，这题算练习，未计入）"

@@ -14,6 +14,7 @@ from typing import Any
 log = logging.getLogger("ltp.store")
 
 SCHEMA_VERSION = 3
+ALL_TIME = datetime(2000, 1, 1, tzinfo=timezone.utc)  # "since" value that covers all history
 _TS_FMT = "%Y-%m-%dT%H:%M:%S.%fZ"  # fixed width -> lexicographic order == time order
 
 _SCHEMA = """

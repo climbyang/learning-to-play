@@ -23,7 +23,7 @@ from ltp.config import QuizSettings
 from ltp.quiz import mistakes as mk
 from ltp.quiz.bank import SUBJECTS, QuizBank, _validate_template, review_problem
 from ltp.quiz.chesscheck import CHESS_KINDS, chess_problem
-from ltp.store import Store
+from ltp.store import ALL_TIME, Store
 
 log = logging.getLogger(__name__)
 
@@ -99,8 +99,8 @@ def plan(templates: list[dict], store: Store, devices: list[str], now: datetime,
             targets.append(Target("mistake", t["subject"], [t], VARIANTS_PER_MISTAKE,
                                   e.template_id))
     regular = [t for t in templates if t.get("tier") == "regular"]
-    seen_by_device = [store.last_seen_by_template(device, "regular",
-                                                  now - timedelta(days=cfg.dedup_days))
+    # Never asked at all: old questions that may come back are not fresh stock.
+    seen_by_device = [store.last_seen_by_template(device, "regular", ALL_TIME)
                       for device in devices]
     for subject in sorted(SUBJECTS):  # the bank is shared: one top-up per subject
         pool = [t for t in regular if t.get("subject") == subject]

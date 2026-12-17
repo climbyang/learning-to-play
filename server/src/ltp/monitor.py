@@ -771,6 +771,8 @@ class Monitor:
             except QuizUnavailable:
                 return Reply("没有可抽查的题目")
             return Reply(f"{instance_id}\n{text}")
+        if sub == "stats":
+            return Reply(self.quiz.stats_text(rest))
         if sub == "bad":
             if not rest:
                 return Reply("用法：/quiz bad 模板id")

@@ -591,6 +591,14 @@ async def test_quiz_check_returns_answer(env):
     assert env.bank.get(instance_id) is not None and "\n答案：" in body
 
 
+async def test_quiz_stats_command(env):
+    env.svc.cfg = replace(env.svc.cfg, tokens={DEV: "x"})
+    env.mon.quiz = env.svc
+    assert "没出过" in (await _cmd(env, "quiz", "stats")).text
+    tid = env.bank.instances("regular")[0].template_id
+    assert (await _cmd(env, "quiz", f"stats {tid}")).text == f"{tid}\n{DEV}：还没出过"
+
+
 async def test_quiz_bad_disables_and_excludes(env):
     env.mon.quiz = env.svc
     assert (await _cmd(env, "quiz", "bad no-such")).text == "找不到 no-such"

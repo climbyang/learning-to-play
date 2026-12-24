@@ -1,0 +1,107 @@
+{
+  "id": "lesson-chimes",
+  "title": "钟声的间隔",
+  "covers": [
+    "logic-bell-strikes"
+  ],
+  "subject": "logic",
+  "text": "SOUNDS WITH EQUAL GAPS\n\nA bell rings 5 times, evenly spaced. It takes 20 seconds from the start of the first ring to the start of the last ring. At the same speed, how long would 8 rings take?\n\nring —— ring —— ring —— ring —— ring\n\nEach —— is one gap.",
+  "steps": [
+    {
+      "prompt": "Step 1. Look at the picture of the 5 rings. How many gaps are there?",
+      "options": [
+        {
+          "id": "a",
+          "text": "4 gaps: 1 fewer than the rings"
+        },
+        {
+          "id": "b",
+          "text": "5 gaps: the same as the rings"
+        },
+        {
+          "id": "c",
+          "text": "6 gaps: 1 more than the rings"
+        },
+        {
+          "id": "d",
+          "text": "10 gaps: 2 for every ring"
+        }
+      ],
+      "answer": "a",
+      "verify": "5 - 1",
+      "explanation": "There is no gap after the last ring, so there is always 1 fewer gap than rings: 5 - 1 = 4 gaps."
+    },
+    {
+      "prompt": "Step 2. Those 4 gaps take 20 seconds altogether. How long is one gap?",
+      "options": [
+        {
+          "id": "a",
+          "text": "5 seconds, because 20 ÷ 4 = 5"
+        },
+        {
+          "id": "b",
+          "text": "4 seconds, because 20 ÷ 5 = 4"
+        },
+        {
+          "id": "c",
+          "text": "16 seconds, because 20 - 4 = 16"
+        },
+        {
+          "id": "d",
+          "text": "80 seconds, because 20 × 4 = 80"
+        }
+      ],
+      "answer": "a",
+      "verify": "20 / 4",
+      "explanation": "20 ÷ 4 = 5 seconds. Divide by the number of gaps, not the number of rings: the time goes by in the gaps."
+    },
+    {
+      "prompt": "Step 3. Now the bell rings 8 times. How many gaps are there this time?",
+      "options": [
+        {
+          "id": "a",
+          "text": "7 gaps: 1 fewer than the rings"
+        },
+        {
+          "id": "b",
+          "text": "8 gaps: the same as the rings"
+        },
+        {
+          "id": "c",
+          "text": "9 gaps: 1 more than the rings"
+        },
+        {
+          "id": "d",
+          "text": "3 gaps, because 8 - 5 = 3"
+        }
+      ],
+      "answer": "a",
+      "verify": "8 - 1",
+      "explanation": "1 fewer than the rings again: 8 - 1 = 7 gaps."
+    },
+    {
+      "prompt": "Step 4. Each gap is still 5 seconds. How long do the 8 rings take, from the start of the first to the start of the last?",
+      "options": [
+        {
+          "id": "a",
+          "text": "35 seconds, because 7 × 5 = 35"
+        },
+        {
+          "id": "b",
+          "text": "40 seconds, because 8 × 5 = 40"
+        },
+        {
+          "id": "c",
+          "text": "32 seconds, because 8 × 4 = 32"
+        },
+        {
+          "id": "d",
+          "text": "45 seconds, because 9 × 5 = 45"
+        }
+      ],
+      "answer": "a",
+      "verify": "(8 - 1) * 20 / (5 - 1)",
+      "explanation": "7 gaps × 5 seconds = 35 seconds. The trick: count gaps, not sounds. Find the length of one gap, then multiply by the new number of gaps."
+    }
+  ]
+}

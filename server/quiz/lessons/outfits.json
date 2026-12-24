@@ -1,0 +1,106 @@
+{
+  "id": "lesson-outfits",
+  "title": "搭配去掉不能配的",
+  "covers": [
+    "logic-outfits-not-red-green"
+  ],
+  "subject": "logic",
+  "text": "CHOICES WITH ONE RULE\n\nSam has 4 shirts, 3 pairs of shorts and 2 hats. An outfit is one shirt, one pair of shorts and one hat. Sam never wears the yellow shirt with the black shorts, whichever hat goes with them. How many different outfits can Sam make?",
+  "steps": [
+    {
+      "prompt": "Step 1. Forget the rule for now. How many outfits are there altogether?",
+      "options": [
+        {
+          "id": "a",
+          "text": "24 outfits, because 4 × 3 × 2 = 24"
+        },
+        {
+          "id": "b",
+          "text": "9 outfits, because 4 + 3 + 2 = 9"
+        },
+        {
+          "id": "c",
+          "text": "12 outfits, because 4 × 3 = 12"
+        },
+        {
+          "id": "d",
+          "text": "14 outfits, because 4 × 3 + 2 = 14"
+        }
+      ],
+      "answer": "a",
+      "verify": "4 * 3 * 2",
+      "explanation": "Multiply the choices: 4 × 3 × 2 = 24. (Adding them gives 9, which is just the number of things in the wardrobe.)"
+    },
+    {
+      "prompt": "Step 2. Now count the outfits Sam never wears: the ones with the yellow shirt and the black shorts. In those outfits, what can still change?",
+      "options": [
+        {
+          "id": "a",
+          "text": "Only the hat can change"
+        },
+        {
+          "id": "b",
+          "text": "Only the shirt can change"
+        },
+        {
+          "id": "c",
+          "text": "The shirt and the hat can change"
+        },
+        {
+          "id": "d",
+          "text": "Nothing at all can change"
+        }
+      ],
+      "answer": "a",
+      "explanation": "In every outfit Sam never wears, the shirt is the yellow one and the shorts are the black ones. Only the hat can be different."
+    },
+    {
+      "prompt": "Step 3. So how many outfits break the rule?",
+      "options": [
+        {
+          "id": "a",
+          "text": "2 outfits: one for each hat"
+        },
+        {
+          "id": "b",
+          "text": "1 outfit: the yellow and black one"
+        },
+        {
+          "id": "c",
+          "text": "7 outfits: 4 shirts + 3 shorts"
+        },
+        {
+          "id": "d",
+          "text": "12 outfits: 4 shirts × 3 shorts"
+        }
+      ],
+      "answer": "a",
+      "verify": "1 * 1 * 2",
+      "explanation": "There is one for each hat, so 2 outfits break the rule, not just 1."
+    },
+    {
+      "prompt": "Step 4. Take the outfits that break the rule away from all the outfits. How many are left?",
+      "options": [
+        {
+          "id": "a",
+          "text": "22 outfits, because 24 - 2 = 22"
+        },
+        {
+          "id": "b",
+          "text": "23 outfits, because 24 - 1 = 23"
+        },
+        {
+          "id": "c",
+          "text": "26 outfits, because 24 + 2 = 26"
+        },
+        {
+          "id": "d",
+          "text": "21 outfits, because 24 - 3 = 21"
+        }
+      ],
+      "answer": "a",
+      "verify": "4 * 3 * 2 - 2",
+      "explanation": "24 - 2 = 22. The trick: count everything, count the ones that break the rule, then subtract."
+    }
+  ]
+}

@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
+from ltp.quiz.bank import LESSON_KIND
 from ltp.store import Attempt
 
 INTERVALS = (timedelta(days=1), timedelta(days=3), timedelta(days=7))
@@ -28,6 +29,13 @@ _MISTAKE_OUTCOMES = {"lost", "parts_wrong", "half", "hint"}
 def is_mistake(a: Attempt) -> bool:
     return (a.state in ("exhausted", "skipped") or a.wrong_count > 0 or a.hints_used > 0
             or a.outcome in _MISTAKE_OUTCOMES)
+
+
+def _finished(attempts: list[Attempt]) -> list[Attempt]:
+    """Finished questions in order; lessons are teaching, not questions."""
+    done = [a for a in attempts if a.state != "issued" and a.finished_utc is not None
+            and a.snapshot.get("kind") != LESSON_KIND]
+    return sorted(done, key=lambda x: (x.finished_utc, x.id))
 
 
 def is_clean(a: Attempt) -> bool:
@@ -54,8 +62,7 @@ class Entry:
 def book(attempts: list[Attempt]) -> dict[str, Entry]:
     """Mistake-book entries per template from one device's terminal attempts (any order)."""
     out: dict[str, Entry] = {}
-    done = [a for a in attempts if a.state != "issued" and a.finished_utc is not None]
-    for a in sorted(done, key=lambda x: (x.finished_utc, x.id)):
+    for a in _finished(attempts):
         prev = out.get(a.template_id)
         if is_mistake(a):
             out[a.template_id] = Entry(a.template_id, a.snapshot.get("kind", ""), 0,
@@ -98,8 +105,7 @@ class Tally:
 def tally(attempts: list[Attempt]) -> dict[str, Tally]:
     """Totals per template from one device's attempts (any order); open ones are ignored."""
     out: dict[str, Tally] = {}
-    done = [a for a in attempts if a.state != "issued" and a.finished_utc is not None]
-    for a in sorted(done, key=lambda x: (x.finished_utc, x.id)):
+    for a in _finished(attempts):
         t = out.get(a.template_id) or Tally(a.finished_utc)
         t = replace(t, last_utc=a.finished_utc, asked=t.asked + 1)
         if is_mistake(a):

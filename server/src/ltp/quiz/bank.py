@@ -24,6 +24,7 @@ PASSAGE_LIMITS = {"regular": (120, 200, 3, 3), "challenge": (250, 350, 4, 5)}
 # word set: a short example text, step 1 meaning, step 2 usage; no vocab cards, regular only
 WORD_SET_KIND = "vocab_word"
 WORD_SET_LIMITS = (12, 60, 2, 2)
+LESSON_KIND = "lesson"  # attempts of ltp.quiz.lessons
 MIN_PART_OPTIONS = 4
 MIN_VOCAB_OPTIONS = 3
 MAX_PASSAGE_HINTS = 2
@@ -57,6 +58,7 @@ class Instance:
     content_hash: str
     passage: dict | None = None
     min_seconds: int | None = None  # per-template too-fast floor, overrides the tier default
+    variant_of: str | None = None
 
 
 def content_hash(template: dict) -> str:
@@ -137,7 +139,7 @@ def _eval(node: ast.AST, params: dict) -> Fraction:
     raise _VerifyError(f"disallowed expression node {type(node).__name__}")
 
 
-def _verified_value(expr: str, params: dict) -> Fraction:
+def verified_value(expr: str, params: dict) -> Fraction:
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError as exc:
@@ -215,7 +217,7 @@ def _check_reviews(t: dict, reviews_dir: Path) -> list[str]:
     return problems
 
 
-def _validate_options(raw: object, minimum: int, label: str, bad) -> list[tuple[str, str]]:
+def validate_options(raw: object, minimum: int, label: str, bad) -> list[tuple[str, str]]:
     """Validate an option list; returns (id, text) tuples (empty when malformed)."""
     if not isinstance(raw, list) or not all(
         isinstance(o, dict) and isinstance(o.get("id"), str) and o["id"]
@@ -288,7 +290,7 @@ def _validate_passage(t: dict, bad, seen_instances: dict[str, str]) -> Instance 
             for key in ("prompt", "explanation"):
                 if not _nonempty(p, key):
                     bad(f"part {pid}: {key} must be a non-empty string")
-            opts = _validate_options(p.get("options"), MIN_PART_OPTIONS, f"part {pid}", bad)
+            opts = validate_options(p.get("options"), MIN_PART_OPTIONS, f"part {pid}", bad)
             if opts and p.get("answer") not in [oid for oid, _ in opts]:
                 bad(f"part {pid}: answer {p.get('answer')!r} is not an option id")
             parts.append({"id": pid, "prompt": p.get("prompt"), "options": opts,
@@ -320,7 +322,7 @@ def _validate_passage(t: dict, bad, seen_instances: dict[str, str]) -> Instance 
                     r"(?<!\w)" + re.escape(word.strip()) + r"(?!\w)", sentence, re.IGNORECASE
                 ):
                     bad(f"vocab {vid}: word {word!r} does not occur in its sentence")
-            opts = _validate_options(v.get("options"), MIN_VOCAB_OPTIONS, f"vocab {vid}", bad)
+            opts = validate_options(v.get("options"), MIN_VOCAB_OPTIONS, f"vocab {vid}", bad)
             if opts and v.get("answer") not in [oid for oid, _ in opts]:
                 bad(f"vocab {vid}: answer {v.get('answer')!r} is not an option id")
             vocab.append({"id": vid, "word": word, "meaning": v.get("meaning"), "sentence": sentence,
@@ -355,6 +357,7 @@ def _validate_passage(t: dict, bad, seen_instances: dict[str, str]) -> Instance 
         prompt="", figure=None, hints=tuple(hints), explanation="", answer_type="passage",
         answer="", options=(), content_hash=content_hash(t),
         passage={"text": text, "parts": parts, "vocab": vocab}, min_seconds=min_seconds,
+        variant_of=t.get("variant_of"),
     )
 
 
@@ -490,7 +493,7 @@ def _validate_template(t: dict, seen_instances: dict[str, str]) -> tuple[list[st
                     continue
             if isinstance(t.get("verify"), str):
                 try:
-                    value = _verified_value(t["verify"], params)
+                    value = verified_value(t["verify"], params)
                 except _VerifyError as exc:
                     bad(f"instance {iid}: verify failed ({exc})")
                     continue
@@ -520,6 +523,7 @@ def _validate_template(t: dict, seen_instances: dict[str, str]) -> tuple[list[st
                 options=tuple((o["id"], o["text"]) for o in options),
                 content_hash=chash,
                 min_seconds=min_seconds,
+                variant_of=t.get("variant_of"),
             )
         )
     return problems, built
@@ -530,6 +534,7 @@ class QuizBank:
         self._instances = list(instances)
         self._by_id = {i.instance_id: i for i in instances}
         self._templates = list(template_ids)
+        self._variant_of = {i.template_id: i.variant_of for i in instances if i.variant_of}
 
     @classmethod
     def load(cls, directory: Path, reviews_dir: Path,
@@ -595,3 +600,11 @@ class QuizBank:
 
     def templates(self) -> list[str]:
         return list(self._templates)
+
+    def root(self, template_id: str) -> str:
+        """The original question this one is a variant of, however many steps back."""
+        seen: set[str] = set()
+        while template_id in self._variant_of and template_id not in seen:
+            seen.add(template_id)
+            template_id = self._variant_of[template_id]
+        return min(seen) if template_id in seen else template_id

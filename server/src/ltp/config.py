@@ -61,6 +61,9 @@ class QuizSettings:
     review_model: str = "deepseek-v4-pro"
     generate_max: int = 20        # new templates per generation run
     generate_low_water: int = 15  # top up a subject when fewer unseen regular templates remain
+    lessons_dir: Path = Path("quiz/lessons")  # relative to the server root
+    lesson_minutes: int = 3    # reward for finishing a lesson with at most one wrong step
+    lessons_per_day: int = 1   # new lessons per day; 0 turns lessons off
 
 
 _QUIZ_INT_KEYS = ("port", "api_version", "regular_minutes", "challenge_minutes",
@@ -68,7 +71,7 @@ _QUIZ_INT_KEYS = ("port", "api_version", "regular_minutes", "challenge_minutes",
                   "min_seconds_passage_challenge", "vocab_cooldown_s", "numeric_tries",
                   "wrong_cooldown_s", "skips_per_day", "wrong_pause_threshold",
                   "wrong_pause_minutes", "write_rate_per_min", "read_rate_per_min", "dedup_days",
-                  "generate_max", "generate_low_water")
+                  "generate_max", "generate_low_water", "lesson_minutes", "lessons_per_day")
 
 
 @dataclass(frozen=True)
@@ -168,7 +171,8 @@ def _quiz_tokens(raw: str | None) -> dict[str, str]:
 _QUIZ_INT_MIN = {"min_seconds_regular": 0, "min_seconds_challenge": 0, "wrong_cooldown_s": 0,
                  "min_seconds_passage_regular": 0, "min_seconds_passage_challenge": 0,
                  "vocab_cooldown_s": 0,
-                 "skips_per_day": 0, "dedup_days": 0}
+                 "skips_per_day": 0, "dedup_days": 0, "lesson_minutes": 0,
+                 "lessons_per_day": 0}
 _QUIZ_INT_MAX = {"port": 65535, "generate_max": 100}
 
 
@@ -193,6 +197,9 @@ def _parse_quiz(raw: Mapping[str, Any], env: Mapping[str, str], tv_ip: str | Non
     extra_bank_dir = Path(raw.get("extra_bank_dir", d.extra_bank_dir))
     if not extra_bank_dir.is_absolute():
         extra_bank_dir = server_root / extra_bank_dir
+    lessons_dir = Path(raw.get("lessons_dir", d.lessons_dir))
+    if not lessons_dir.is_absolute():
+        lessons_dir = server_root / lessons_dir
     ints = {k: _quiz_int(raw, k, getattr(d, k)) for k in _QUIZ_INT_KEYS}
     return QuizSettings(
         enabled=_bool(raw, "enabled", d.enabled),
@@ -203,6 +210,7 @@ def _parse_quiz(raw: Mapping[str, Any], env: Mapping[str, str], tv_ip: str | Non
         tokens=_quiz_tokens(_env(env, "QUIZ_TOKENS")),
         bank_dir=bank_dir,
         extra_bank_dir=extra_bank_dir,
+        lessons_dir=lessons_dir,
         generate_model=str(raw.get("generate_model", d.generate_model)),
         review_model=str(raw.get("review_model", d.review_model)),
         kind_minutes=_kind_map(raw.get("kind_minutes", d.kind_minutes), "kind_minutes", 60),

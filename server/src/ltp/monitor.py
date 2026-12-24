@@ -775,7 +775,7 @@ class Monitor:
             return Reply(self.quiz.stats_text(rest))
         if sub == "bad":
             if not rest:
-                return Reply("用法：/quiz bad 模板id")
+                return Reply("用法：/quiz bad 题目或小课的 id")
             if self.quiz.disable_template(rest):
                 return Reply(f"已下架 {rest}")
             return Reply(f"找不到 {rest}")

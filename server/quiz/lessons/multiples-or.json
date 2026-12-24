@@ -1,0 +1,107 @@
+{
+  "id": "lesson-multiples-or",
+  "title": "两种倍数一共几个",
+  "covers": [
+    "logic-multiples-or"
+  ],
+  "subject": "logic",
+  "text": "COUNTING ONE KIND OR THE OTHER\n\nHow many whole numbers from 1 to 30 are multiples of 4 or multiples of 6, or both?\n\nMultiples of 4: 4, 8, 12, 16, 20, 24, 28\nMultiples of 6: 6, 12, 18, 24, 30\n\nSome numbers are in both lists.",
+  "steps": [
+    {
+      "prompt": "Step 1. How many multiples of 4 are there from 1 to 30? Count the list, then pick the matching calculation.",
+      "options": [
+        {
+          "id": "a",
+          "text": "7 numbers: 30 ÷ 4, ignoring the remainder"
+        },
+        {
+          "id": "b",
+          "text": "8 numbers: 30 ÷ 4, rounded up"
+        },
+        {
+          "id": "c",
+          "text": "4 numbers, because we count in 4s"
+        },
+        {
+          "id": "d",
+          "text": "26 numbers, because 30 - 4 = 26"
+        }
+      ],
+      "answer": "a",
+      "verify": "30 // 4",
+      "explanation": "30 ÷ 4 = 7 remainder 2, so there are 7 multiples of 4. Dividing is much faster than writing the list when the numbers go up to 100 or 200."
+    },
+    {
+      "prompt": "Step 2. How many multiples of 6 are there from 1 to 30?",
+      "options": [
+        {
+          "id": "a",
+          "text": "5 numbers, because 30 ÷ 6 = 5"
+        },
+        {
+          "id": "b",
+          "text": "6 numbers, because we count in 6s"
+        },
+        {
+          "id": "c",
+          "text": "24 numbers, because 30 - 6 = 24"
+        },
+        {
+          "id": "d",
+          "text": "36 numbers, because 30 + 6 = 36"
+        }
+      ],
+      "answer": "a",
+      "verify": "30 // 6",
+      "explanation": "30 ÷ 6 = 5."
+    },
+    {
+      "prompt": "Step 3. 7 + 5 = 12, but that counts some numbers twice. How many numbers are in both lists?",
+      "options": [
+        {
+          "id": "a",
+          "text": "2 numbers: 12 and 24"
+        },
+        {
+          "id": "b",
+          "text": "1 number, and it is 12"
+        },
+        {
+          "id": "c",
+          "text": "3 numbers: 6, 12 and 24"
+        },
+        {
+          "id": "d",
+          "text": "4 numbers: 4, 6, 12 and 24"
+        }
+      ],
+      "answer": "a",
+      "verify": "30 // 12",
+      "explanation": "12 and 24 are in both lists. The first one is 12, and the others are the multiples of 12: 30 ÷ 12 = 2 remainder 6, so there are 2 of them."
+    },
+    {
+      "prompt": "Step 4. Those 2 numbers were counted twice, so take them away once. How many numbers are there altogether?",
+      "options": [
+        {
+          "id": "a",
+          "text": "10 numbers, because 7 + 5 - 2 = 10"
+        },
+        {
+          "id": "b",
+          "text": "12 numbers, because 7 + 5 = 12"
+        },
+        {
+          "id": "c",
+          "text": "8 numbers, because 7 + 5 - 4 = 8"
+        },
+        {
+          "id": "d",
+          "text": "14 numbers, because 7 + 5 + 2 = 14"
+        }
+      ],
+      "answer": "a",
+      "verify": "30 // 4 + 30 // 6 - 30 // 12",
+      "explanation": "7 + 5 - 2 = 10. The trick: count the first kind, count the second kind, then take away the ones that are both. Questions like this usually tell you the first number that is in both lists, so you can count those too."
+    }
+  ]
+}

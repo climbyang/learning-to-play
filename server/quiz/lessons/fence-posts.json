@@ -1,0 +1,107 @@
+{
+  "id": "lesson-fence-posts",
+  "title": "围栏插柱子",
+  "covers": [
+    "math-fence-posts"
+  ],
+  "subject": "math",
+  "text": "POSTS AROUND A FIELD\n\nA field is 20 metres long and 10 metres wide. There is a post every 5 metres around the whole edge, including one at each corner. How many posts are there?\n\nDon't guess. Take it one step at a time.",
+  "steps": [
+    {
+      "prompt": "Step 1. How far is it all the way around the field?",
+      "options": [
+        {
+          "id": "a",
+          "text": "60 metres: 20 + 10 + 20 + 10"
+        },
+        {
+          "id": "b",
+          "text": "30 metres: 20 + 10, one of each side"
+        },
+        {
+          "id": "c",
+          "text": "200 metres: 20 × 10"
+        },
+        {
+          "id": "d",
+          "text": "50 metres: 20 + 10 + 20"
+        }
+      ],
+      "answer": "a",
+      "verify": "2 * (20 + 10)",
+      "explanation": "Go around all four sides: 20 + 10 + 20 + 10 = 60 metres. (20 × 10 = 200 is the area inside, not the distance around.)"
+    },
+    {
+      "prompt": "Step 2. There is a gap of 5 metres between one post and the next. How many gaps fit into 60 metres?",
+      "options": [
+        {
+          "id": "a",
+          "text": "12 gaps, because 60 ÷ 5 = 12"
+        },
+        {
+          "id": "b",
+          "text": "55 gaps, because 60 - 5 = 55"
+        },
+        {
+          "id": "c",
+          "text": "65 gaps, because 60 + 5 = 65"
+        },
+        {
+          "id": "d",
+          "text": "300 gaps, because 60 × 5 = 300"
+        }
+      ],
+      "answer": "a",
+      "verify": "60 / 5",
+      "explanation": "60 ÷ 5 = 12 gaps."
+    },
+    {
+      "prompt": "Step 3. Walk around the field once. Each gap ends at a post, and the last gap brings you back to the post where you started. So how many posts are there?",
+      "options": [
+        {
+          "id": "a",
+          "text": "12 posts: the same as the gaps"
+        },
+        {
+          "id": "b",
+          "text": "11 posts: 1 fewer than the gaps"
+        },
+        {
+          "id": "c",
+          "text": "13 posts: 1 more than the gaps"
+        },
+        {
+          "id": "d",
+          "text": "16 posts: 4 extra for the corners"
+        }
+      ],
+      "answer": "a",
+      "verify": "60 / 5",
+      "explanation": "Around a closed loop, every gap has its own post, so posts = gaps = 12. Don't add 1, and don't add extra posts for the corners: they are already counted."
+    },
+    {
+      "prompt": "Step 4. Your turn. A garden is 30 metres long and 20 metres wide, with a light every 10 metres around the whole edge and one at each corner. How many lights?",
+      "options": [
+        {
+          "id": "a",
+          "text": "10 lights, because 100 ÷ 10 = 10"
+        },
+        {
+          "id": "b",
+          "text": "5 lights, because 50 ÷ 10 = 5"
+        },
+        {
+          "id": "c",
+          "text": "11 lights, because 100 ÷ 10 + 1 = 11"
+        },
+        {
+          "id": "d",
+          "text": "60 lights, because 30 × 20 ÷ 10 = 60"
+        }
+      ],
+      "answer": "a",
+      "verify": "2 * (30 + 20) / 10",
+      "explanation": "All the way around is 30 + 20 + 30 + 20 = 100 metres, and 100 ÷ 10 = 10 lights. The trick: find the distance around, then divide by the gap."
+    }
+  ]
+}

@@ -18,6 +18,8 @@ from ltp.backup import DEFAULT_KEEP, create_backup
 from ltp.config import Settings, load_settings
 from ltp.policy import is_counting
 from ltp.quiz.bank import BankError, QuizBank
+from ltp.quiz.lessons import Lesson
+from ltp.quiz.lessons import load as load_lessons
 from ltp.rules import AllowedWhen, AppRule
 from ltp.store import Store
 from ltp.tv.base import TVState
@@ -63,6 +65,18 @@ def _load_bank(s: Settings) -> QuizBank:
     except BankError as exc:
         log.error("generated questions invalid, using the shipped bank only: %s", exc)
         return QuizBank.load(*main)
+
+
+def _load_lessons(s: Settings) -> tuple[tuple[Lesson, ...], list[str]]:
+    """Lessons, or none plus the problems: a bad lesson must not take the quiz down."""
+    try:
+        return load_lessons(s.quiz.lessons_dir), []
+    except BankError as exc:
+        log.error("lessons invalid, lessons disabled: %s", exc)
+        return (), exc.problems
+    except Exception as exc:  # any other load failure must disable only the lessons
+        log.exception("lesson load crashed, lessons disabled")
+        return (), [f"小课加载异常：{type(exc).__name__}: {exc}"]
 
 
 def _prepare_quiz(s: Settings) -> tuple[Settings, QuizBank | None, list[str]]:
@@ -130,7 +144,13 @@ async def _run(s: Settings) -> None:
         elif s.devmode.enabled:
             log.warning("devmode check disabled: LG_TV_IP not set")
         if bank is not None:
-            service = QuizService(bank, monitor, store, s.quiz, random.Random())
+            lessons, lesson_problems = _load_lessons(s)
+            service = QuizService(bank, monitor, store, s.quiz, random.Random(),
+                                  lessons=lessons)
+            if lesson_problems:
+                tasks.append(monitor.notify_once(
+                    "quiz_lesson_error",
+                    "⚠️ 小课校验失败，小课已停用：" + "；".join(lesson_problems[:3])))
             service.bank_loader = lambda: _load_bank(s)
             monitor.enable_quiz(s.quiz.app_id, user_quiz_rule, service)
             tasks.append(run_quiz_server(service, monitor, s.quiz, store, monitor.notify_once,

@@ -21,9 +21,10 @@ from typing import Any, Mapping, TypeVar
 
 from ltp.config import QuizSettings
 from ltp.monitor import Monitor, QuizContext
+from ltp.quiz import lessons as ls
 from ltp.quiz import mistakes as mk
 from ltp.quiz import passage as ps
-from ltp.quiz.bank import WORD_SET_KIND, Instance, QuizBank, check_answer
+from ltp.quiz.bank import LESSON_KIND, WORD_SET_KIND, Instance, QuizBank, check_answer
 from ltp.store import ALL_TIME, Attempt, Store
 
 log = logging.getLogger(__name__)
@@ -129,6 +130,15 @@ STATE_LABEL = {"correct": "答对", "exhausted": "答错", "skipped": "跳过",
 TELEGRAM_LIMIT = 4096
 
 
+def _is_lesson(a: Attempt) -> bool:
+    return a.snapshot.get("kind") == LESSON_KIND
+
+
+def _snippet(a: Attempt, limit: int = 40) -> str:
+    text = " ".join((a.snapshot.get("prompt") or a.snapshot.get("text") or "").split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
 def _passage_check_text(inst: Instance, budget: int = TELEGRAM_LIMIT) -> str:
     """Parent spot-check of a passage set: text, each part with its answer, vocab meanings.
     Only the passage text is truncated (with an ellipsis) to fit one Telegram message."""
@@ -152,12 +162,14 @@ def _passage_check_text(inst: Instance, budget: int = TELEGRAM_LIMIT) -> str:
 
 class QuizService:
     def __init__(self, bank: QuizBank, monitor: Monitor, store: Store, cfg: QuizSettings,
-                 rng: random.Random, seed_provider: Callable[[], bytes] | None = None) -> None:
+                 rng: random.Random, seed_provider: Callable[[], bytes] | None = None,
+                 lessons: tuple[ls.Lesson, ...] = ()) -> None:
         self.bank = bank
         self.monitor = monitor
         self.store = store
         self.cfg = cfg
         self.rng = rng
+        self.lessons = lessons
         self.seed_provider = seed_provider or kv_seed_provider(store)
         # Reloads the bank when generated files change (set by the runtime wiring).
         self.bank_loader: Callable[[], QuizBank] | None = None
@@ -242,6 +254,10 @@ class QuizService:
     def _today(self, device: str, day: date) -> list[Attempt]:
         return [a for a in self.store.attempts_on(day) if a.device == device]
 
+    def _correct_today(self, device: str, day: date) -> int:
+        return sum(1 for a in self._today(device, day)
+                   if a.state == "correct" and not _is_lesson(a))
+
     def _owned(self, device: str, attempt_id: str) -> Attempt:
         a = self.store.get_attempt(attempt_id)
         if a is None or a.device != device:
@@ -310,14 +326,14 @@ class QuizService:
         return inst.instance_id, f"{inst.prompt}\n答案：{answer}"
 
     def disable_template(self, template_id: str) -> bool:
-        if template_id not in self.bank.templates():
+        if template_id not in {*self.bank.templates(), *(x.id for x in self.lessons)}:
             return False
         self.store.set_kv(DISABLED_PREFIX + template_id, "1")
         return True
 
     def daily_digest(self, day: date) -> str:
         attempts = self.store.attempts_on(day)
-        correct = sum(1 for a in attempts if a.state == "correct")
+        correct = sum(1 for a in attempts if a.state == "correct" and not _is_lesson(a))
         too_fast = sum(1 for a in attempts if a.outcome == "too_fast")
         start, _ = self.monitor._day_bounds(day)
         skip_limit = self.store.count_events(SKIP_LIMIT_EVENT, start)
@@ -326,6 +342,7 @@ class QuizService:
                 f"太快 {too_fast} 次，跳过达上限 {skip_limit} 次，拒绝请求 {denied} 次")
         _, end = self.monitor._day_bounds(day)
         for device in sorted(self.cfg.tokens):
+            text += "".join("\n" + line for line in self.lesson_lines(device, day))
             entries = self.mistake_book(device, end)
             if not entries:
                 continue
@@ -350,8 +367,10 @@ class QuizService:
         history = [a for a in self.store.attempts_since(device, "regular", ALL_TIME)
                    if a.finished_utc is not None and a.finished_utc < end]
         before = mk.tally([a for a in history if a.finished_utc < start])
+        covered = self._covered_groups()
         return [f"{tid}（{t.mistakes} 次）" for tid, t in sorted(mk.tally(history).items())
-                if t.hard and (tid not in before or before[tid].mistakes < mk.HARD_MISTAKES)]
+                if t.hard and self.bank.root(tid) not in covered
+                and (tid not in before or before[tid].mistakes < mk.HARD_MISTAKES)]
 
     def stats_text(self, template_id: str = "") -> str:
         """Usage of the whole bank, or of one question, for the parents."""
@@ -376,6 +395,7 @@ class QuizService:
                 if hard:
                     lines.append("🧩 反复出错：" + "、".join(
                         f"{k}（{seen[k].mistakes} 次）" for k in hard[:10]))
+                lines += self.lesson_lines(device, self.monitor.business_day(self.monitor._now()))
         lines.append("单题明细：/quiz stats <id>")
         return "\n".join(lines)
 
@@ -405,7 +425,8 @@ class QuizService:
                      pool: list[Instance]) -> tuple[Instance, str] | None:
         """Every REVIEW_EVERY-th regular question of the day re-asks a due mistake, with
         different numbers where the template has them ("fresh"), else as practice."""
-        today = [x for x in self._today(device, day) if x.tier == "regular"]
+        today = [x for x in self._today(device, day)
+                 if x.tier == "regular" and not _is_lesson(x)]
         if len(today) % REVIEW_EVERY != REVIEW_EVERY - 1:
             return None
         last = self.store.last_attempt(device, "regular")
@@ -428,14 +449,150 @@ class QuizService:
         pool = self._enabled("regular")
         if not pool:
             raise QuizUnavailable("disabled")
-        if day is not None and (review := self._pick_review(device, now, day, pool)):
-            return review
+        if day is not None:
+            lesson, pool = self._lesson_turn(device, day, pool)
+            if lesson is not None:
+                return lesson
+            if review := self._pick_review(device, now, day, pool):
+                return review
         candidates = self._freshest(device, "regular", pool, now)
         last = self.store.last_attempt(device, "regular")
         last_kind = last.snapshot["kind"] if last is not None else None
         # Freshness beats kind variety.
         candidates = [c for c in candidates if c[0].kind != last_kind] or candidates
         return self.rng.choice(candidates)
+
+    # -- lessons ---------------------------------------------------------------
+    def _active_lessons(self) -> list[ls.Lesson]:
+        if self.cfg.lessons_per_day == 0:
+            return []
+        return [x for x in self.lessons if self.store.get_kv(DISABLED_PREFIX + x.id) is None]
+
+    def _covered_groups(self) -> set[str]:
+        return {group for x in self._active_lessons() for group in x.covers}
+
+    def _lesson_progress(self, history: list[Attempt]) -> list[tuple[ls.Lesson, ls.Progress]]:
+        return [(x, ls.progress([a for a in history if a.template_id == x.id
+                                 or self.bank.root(a.template_id) in x.covers], x.id))
+                for x in self._active_lessons()]
+
+    def _lesson_turn(self, device: str, day: date, pool: list[Instance]
+                     ) -> tuple[tuple[Instance, str | None] | None, list[Instance]]:
+        """A follow-up question that is due, else today's lesson, else None; plus the pool
+        without the groups that are waiting for either."""
+        if not self._active_lessons():
+            return None, pool
+        history = self.store.attempts_since(device, "regular", ALL_TIME)
+        taught_today = [a.template_id for a in history if a.day == day and _is_lesson(a)]
+        waiting: list[tuple[ls.Lesson, ls.Progress, list[Instance]]] = []
+        held: set[str] = set()
+        for lesson, p in self._lesson_progress(history):
+            phase = p.phase(day)
+            questions = [i for i in pool if self.bank.root(i.template_id) in lesson.covers]
+            if phase is ls.Phase.IDLE or not questions:
+                continue
+            if phase is ls.Phase.CHECK and p.due <= day:
+                return self._follow_up(questions, history, day), pool
+            if not (phase is ls.Phase.TEACH and p.skips):  # skipping a lesson is no way out
+                held.update(lesson.covers)
+            if phase is ls.Phase.TEACH and lesson.id not in taught_today:
+                waiting.append((lesson, p, questions))
+        if waiting and len(taught_today) < self.cfg.lessons_per_day:
+            lesson, _, questions = max(
+                waiting, key=lambda x: (-x[1].skips, x[1].failed, x[1].missed))
+            return (lesson.instance(self._lesson_intro(questions, history, day)), None), pool
+        return None, [i for i in pool if self.bank.root(i.template_id) not in held] or pool
+
+    def _follow_up(self, questions: list[Instance], history: list[Attempt],
+                   day: date) -> tuple[Instance, str]:
+        """A version the child never saw, else the one seen longest ago; that one is practice
+        while its answer was shown within dedup_days."""
+        last = {a.instance_id: a for a in history}
+        if new := [i for i in questions if i.instance_id not in last]:
+            return self.rng.choice(new), "fresh"
+        oldest = min(questions, key=lambda i: last[i.instance_id].issued_utc)
+        rested = (day - last[oldest.instance_id].day).days >= self.cfg.dedup_days
+        return oldest, "fresh" if rested else "practice"
+
+    def _lesson_intro(self, questions: list[Instance], history: list[Attempt],
+                      day: date) -> str:
+        """Promises only what the follow-up is sure to pay, whichever question it will be."""
+        reward = (f": +{self.cfg.lesson_minutes} min (one slip is OK)"
+                  if self.cfg.lesson_minutes else "")
+        kinds = {i.kind for i in questions}
+        paid = (self._follow_up(questions, history, day)[1] == "fresh"
+                and not any(self._kind_limit_reached(k, day) for k in kinds))
+        then = f": +{min(map(self._regular_minutes, kinds))} min" if paid else ""
+        return f"Learn this trick{reward}.\nThen solve one like it{then}."
+
+    def _finish_lesson(self, a: Attempt, ctx: QuizContext) -> None:
+        wrong, steps = ps.wrong_parts(a), len(a.snapshot["parts"])
+        nominal, credited = (self.cfg.lesson_minutes if wrong <= 1 else 0), 0.0
+        if wrong > 1:
+            outcome = "parts_wrong"
+        elif (ctx.now - a.issued_utc).total_seconds() < a.snapshot["min_seconds"]:
+            outcome = "too_fast"
+        elif not nominal:
+            outcome = "practice"
+        else:
+            credited = ctx.award(a.id, nominal, f"lesson:{a.template_id}")
+            outcome = ("cap_full" if credited <= 0 else "cap" if credited < nominal
+                       else "credited")
+        self.store.update_attempt(
+            a.id, state="exhausted" if wrong > 1 else "correct", finished_utc=ctx.now,
+            nominal_minutes=float(nominal), credited_minutes=float(credited), outcome=outcome)
+        title = next((x.title for x in self.lessons if x.id == a.template_id), a.template_id)
+        ctx.notify(f"📘 学完小课「{title}」+{_fmt(credited)} 分钟（{steps} 步对了 {steps - wrong} 步）"
+                   + {"too_fast": "（答得太快，未计入）",
+                      "cap_full": "（今日答题奖励已到上限，未计入）"}.get(outcome, "")
+                   + "，接着出一道同类题")
+
+    def _lesson_news(self, a: Attempt, ctx: QuizContext) -> None:
+        """Tell the parents when the attempt that just finished settled a lesson either way."""
+        if a.state == "issued" or a.tier != "regular" or _is_lesson(a):
+            return
+        if self.bank.root(a.template_id) not in self._covered_groups():
+            return
+        history = self.store.attempts_since(a.device, "regular", ALL_TIME)
+        for lesson, p in self._lesson_progress(history):
+            if p.last_id != a.id:
+                continue
+            if p.failed >= ls.MAX_FAILED:
+                ctx.notify(f"⚠️ 「{lesson.title}」学完小课后又有 {p.failed} 次没做出来，孩子还是不会，"
+                           f"可能需要你讲一下。这类题先停 {ls.REST_DAYS} 天")
+            elif p.learned == ctx.day and p.missed == 0:
+                ctx.notify(f"🎉 学会了「{lesson.title}」：学完小课后 {len(ls.CHECK_GAPS)} 次都直接做对")
+
+    def lesson_lines(self, device: str, day: date) -> list[str]:
+        """Where the child stands with each lesson, and stuck groups that have none."""
+        if not self.cfg.lessons_per_day:
+            return []
+        _, end = self.monitor._day_bounds(day)
+        history = [a for a in self.store.attempts_since(device, "regular", ALL_TIME)
+                   if a.issued_utc < end]
+        states = []
+        for lesson, p in self._lesson_progress(history):
+            phase = p.phase(day)
+            if phase is ls.Phase.CHECK:
+                states.append(f"{lesson.title}：学完了，复考对 {p.clean}/{len(ls.CHECK_GAPS)}")
+            elif phase is ls.Phase.TEACH:
+                states.append(f"{lesson.title}：" + ("复考没过，等着再学" if p.failed else "等着学")
+                              + (f"（小课跳过 {p.skips} 次）" if p.skips else ""))
+            elif phase is ls.Phase.REST:
+                states.append(f"{lesson.title}：还是不会，停到 {p.due:%m-%d}")
+            elif p.learned is not None:
+                states.append(f"{lesson.title}：已学会")
+        lines = ["📘 小课：" + "；".join(states)] if states else []
+        covered = self._covered_groups()
+        groups: dict[str, list[Attempt]] = {}
+        for a in history:
+            if not _is_lesson(a):
+                groups.setdefault(self.bank.root(a.template_id), []).append(a)
+        stuck = [f"{group}（{_snippet(attempts[-1])}）" for group, attempts in sorted(groups.items())
+                 if group not in covered and ls.progress(attempts, None).stuck]
+        if stuck:
+            lines.append("卡住了，还没有小课：" + "、".join(stuck[:5]))
+        return lines
 
     def _tally(self, device: str, tier: str) -> dict[str, mk.Tally]:
         return mk.tally(self.store.attempts_since(device, tier, ALL_TIME))
@@ -508,7 +665,7 @@ class QuizService:
             exc = self._unavailable(ctx, device)
             return StatusView(
                 remaining_s=max(0.0, allowance * 60 - used_s),
-                quiz_today=self.store.count_attempts(device, ctx.day, state="correct"),
+                quiz_today=self._correct_today(device, ctx.day),
                 earned_minutes=self.store.quiz_credit_minutes(ctx.day),
                 challenge_state=challenge.state if challenge is not None else "none",
                 available=exc is None, reason=None if exc is None else exc.reason,
@@ -566,7 +723,7 @@ class QuizService:
             if not free and self._skips_used(device, ctx.day) >= self.cfg.skips_per_day:
                 raise QuizRejected("skip_limit")
             self.store.update_attempt(a.id, state="skipped", finished_utc=ctx.now)
-            return self._view(self._owned(device, attempt_id))
+            return self._settled(device, attempt_id, ctx)
         return await self._write(device, attempt_id, rev, fn)
 
     async def submit(self, device: str, attempt_id: str, answer: str, rev: int,
@@ -577,7 +734,7 @@ class QuizService:
                 return self._view(a)
             if ps.is_passage(a):
                 self._submit_passage(a, answer, step, ctx)
-                return self._view(self._owned(device, attempt_id))
+                return self._settled(device, attempt_id, ctx)
             atype = a.snapshot["answer_type"]
             if atype == "choice":
                 ids = {o["id"] for o in a.snapshot["options"]}
@@ -602,8 +759,13 @@ class QuizService:
                 if wrong >= self.cfg.numeric_tries:
                     changes.update(state="exhausted", finished_utc=ctx.now)
                 self.store.update_attempt(a.id, **changes)
-            return self._view(self._owned(device, attempt_id))
+            return self._settled(device, attempt_id, ctx)
         return await self._write(device, attempt_id, rev, fn)
+
+    def _settled(self, device: str, attempt_id: str, ctx: QuizContext) -> AttemptView:
+        a = self._owned(device, attempt_id)
+        self._lesson_news(a, ctx)
+        return self._view(a)
 
     async def review(self, device: str, attempt_id: str, rev: int) -> AttemptView:
         """The child re-read the current vocab card after a wrong check answer."""
@@ -634,7 +796,8 @@ class QuizService:
             correct = given == a.answer["parts"][i]
             changes: dict[str, Any] = {"progress": ps.with_part(
                 a.progress, given, correct, len(a.snapshot["parts"]), ctx.now)}
-            if not correct:  # wrong parts feed the daily wrong pause; vocab wrongs never do
+            # wrong parts feed the daily wrong pause; vocab and lesson wrongs never do
+            if not correct and not _is_lesson(a):
                 changes.update(wrong_count=a.wrong_count + 1, last_wrong_utc=ctx.now)
             self.store.update_attempt(a.id, **changes)
             settled = self.store.get_attempt(a.id)
@@ -668,6 +831,9 @@ class QuizService:
 
     def _finish_passage(self, a: Attempt, ctx: QuizContext) -> None:
         """Settle a passage once its last vocab card is done."""
+        if _is_lesson(a):
+            self._finish_lesson(a, ctx)
+            return
         wrong = ps.wrong_parts(a)
         word_set = a.snapshot.get("kind") == WORD_SET_KIND
         if wrong >= (1 if word_set else 2):  # no reward and no notification
@@ -707,7 +873,7 @@ class QuizService:
         self.store.update_attempt(a.id, state="correct", finished_utc=ctx.now,
                                   nominal_minutes=float(nominal),
                                   credited_minutes=float(credited), outcome=outcome)
-        n = self.store.count_attempts(a.device, ctx.day, state="correct")
+        n = self._correct_today(a.device, ctx.day)
         total = self.store.quiz_credit_minutes(ctx.day)
         n_parts = len(a.snapshot["parts"])
         label = "单词题" if word_set else "阅读题"
@@ -725,7 +891,10 @@ class QuizService:
     def _base_minutes(self, a: Attempt) -> int:
         if a.tier == "challenge":
             return self.cfg.challenge_minutes
-        family = self._family(a.snapshot.get("kind") or "", self.cfg.kind_minutes)
+        return self._regular_minutes(a.snapshot.get("kind") or "")
+
+    def _regular_minutes(self, kind: str) -> int:
+        family = self._family(kind, self.cfg.kind_minutes)
         return self.cfg.regular_minutes if family is None else self.cfg.kind_minutes[family]
 
     def _no_credit(self, a: Attempt, day: date) -> tuple[str, str] | None:
@@ -734,21 +903,21 @@ class QuizService:
             return "practice", "（错题复习，答案之前看过，这题算练习，未计入）"
         if a.snapshot.get("review") == "retired":
             return "practice", "（这题早就掌握，已退役，这题算练习，未计入）"
-        limit = self._kind_limit_reached(a, day)
+        limit = (None if a.tier == "challenge"
+                 else self._kind_limit_reached(a.snapshot.get("kind") or "", day, a.id))
         if limit is not None:
             return "kind_cap", f"（这类题今天已奖励 {limit} 个，这题算练习，未计入）"
         return None
 
-    def _kind_limit_reached(self, a: Attempt, day: date) -> int | None:
-        """The daily limit when this attempt's kind family already used it up today."""
-        if a.tier == "challenge":
-            return None
+    def _kind_limit_reached(self, kind: str, day: date, but: str = "") -> int | None:
+        """The daily limit when this kind's family already used it up today, not counting
+        the attempt `but`."""
         table = self.cfg.kind_daily_limit
-        family = self._family(a.snapshot.get("kind") or "", table)
+        family = self._family(kind, table)
         if family is None:
             return None
         used = sum(1 for x in self.store.attempts_on(day)
-                   if x.id != a.id and x.tier == "regular" and x.credited_minutes > 0
+                   if x.id != but and x.tier == "regular" and x.credited_minutes > 0
                    and self._family(x.snapshot.get("kind") or "", {family: 0}) == family)
         return table[family] if used >= table[family] else None
 
@@ -781,7 +950,7 @@ class QuizService:
         self.store.update_attempt(a.id, state="correct", finished_utc=ctx.now,
                                   nominal_minutes=float(nominal),
                                   credited_minutes=float(credited), outcome=outcome)
-        n = self.store.count_attempts(a.device, ctx.day, state="correct")
+        n = self._correct_today(a.device, ctx.day)
         total = self.store.quiz_credit_minutes(ctx.day)
         ctx.notify(f"✅ 答对 1 题 +{_fmt(credited)} 分钟（今日 {n} 题，已赚 {_fmt(total)} 分钟）"
                    + reason)

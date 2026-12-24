@@ -16,6 +16,12 @@ Each entry is a **template**. Its stable `id` is the unit for "already asked" an
 - **Chess.** Kinds `chess_mate1` (regular) and `chess_mate2` (challenge) are multiple choice with moves in algebraic notation, without `+` or `#`. `tests/test_production_bank.py` uses python-chess to check that the keyed move is the only option that mates.
 - **Minimum time (optional).** `min_seconds` (5–600) overrides the tier's too-fast threshold for one template. Word sets use 10 seconds.
 
+## Lessons
+
+Lessons live in `server/quiz/lessons/`, one JSON object per file. Each has an `id` that starts with `lesson-`, a `title` (shown to the parents), the ids of the original questions it `covers` (never a variant's id; their variants are included, and all covered questions count as one group), a `subject`, a `text` with the worked example, and `steps`. A step has a prompt, at least 3 options, the answer and an explanation. If the right option starts with a number, the step also needs a `verify` expression: the loader evaluates it and refuses the lesson when it doesn't match or when two options show the same number. A bad lesson turns off lessons only, and the parents are told; the quiz keeps running.
+
+Cover groups with several number versions, so that the follow-up questions are new to the child. When lessons are used is described in [how-it-works.md](how-it-works.md#lessons).
+
 ## Review records
 
 Answers for maths and numeric logic questions are checked by `verify`. English and multiple-choice templates need a stored review instead, kept in `server/quiz/reviews/`:

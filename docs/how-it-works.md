@@ -40,6 +40,7 @@ The server owns every attempt. The TV app never sees an answer, and explanations
 - **Hints.** Hints come in order. Using any hint halves the reward, rounded down.
 - **Too fast.** A correct answer submitted sooner than the minimum thinking time (20 s regular, 180 s challenge) is recorded but earns nothing, and the parents are told.
 - **Mistake book.** A regular question answered wrongly, with a hint, skipped or run out of tries enters the mistake book (`server/src/ltp/quiz/mistakes.py`, derived from attempt history). It comes back 1 day later, then 3, then 7; three clean answers in a row mark it mastered, and any new slip restarts the schedule. Every third regular question of the day is a due review. A review with different numbers earns the normal reward; a template with only one version is practice and earns nothing, because its answer was already shown. The daily summary lists open, due and mastered entries and today's new mistakes, and names a question on the day it reaches its third mistake.
+- **Lessons.** When the child keeps missing one group of questions, the quiz teaches it (`server/src/ltp/quiz/lessons.py`, derived from attempt history). See [Lessons](#lessons) below.
 - **Skips.** The child can skip up to 3 regular questions a day. The challenge can't be skipped.
 - **Rewards.** By default 10 minutes for a regular question and 25 for the challenge. `quiz.kind_minutes` sets a different reward for a family of regular kinds; vocabulary word sets (`vocab_*`) earn 3 minutes by default, and only when both steps are right. `quiz.kind_daily_limit` caps how many questions of a family are rewarded per day (3 word sets by default); later ones still count as practice. Rewards are capped by what is left under the daily cap. Notifications and stats always show the minutes actually credited.
 
@@ -52,6 +53,19 @@ An English reading set is a single attempt: a passage, a few comprehension quest
 - The set is settled only after the last card. One wrong part halves the reward. A hint halves it again. Two or more wrong parts earn nothing.
 - The minimum time for a whole set is 60 s regular and 300 s challenge.
 - A skipped or expired set shows every answer and won't come back for at least 30 days.
+
+### Lessons
+
+Answers and explanations are shown after every question, but a child who wants more TV time clicks straight past them. A lesson makes the child work through the idea instead.
+
+- **Group.** An original question plus every variant generated from it.
+- **Stuck.** Since the last clean answer, 3 misses with at least one real try, or 4 misses that were all skips without an answer. A right answer after a wrong try or a hint neither counts nor resets. Answers that were too fast and expired questions don't count.
+- **The lesson.** A few multiple-choice steps on a worked example, each explained as soon as it is answered. It earns `quiz.lesson_minutes` (3 by default) with at most one wrong step and at least 20 seconds spent. Wrong steps don't count towards the wrong-answer pause or the mistake book. Skipping it uses one of the day's skips and gains nothing: the questions of that group go back into the normal mix, and the lesson returns on a later day, after any other lesson that is waiting, unless the child solves one of the questions cleanly in the meantime. There are at most `quiz.lessons_per_day` a day (1 by default, 0 turns lessons off), skipped ones included.
+- **Follow-ups.** A question from the same group with new numbers comes right after the lesson, then after 1 day and after 3 more days, for the normal reward. If every version was already shown within the last 30 days, it is practice and earns nothing. Three clean answers mean the child has learned it. After a wrong try, a hint or an answer that was too fast, the same step is asked again the next day. Answers given before a follow-up is due don't count either way.
+- **Still stuck.** A missed follow-up repeats the lesson. After the second miss the parents are told, and the group rests for 14 days before the lesson starts over.
+- While a group waits for its lesson or its next follow-up, its questions stay out of the normal mix.
+
+The daily summary and `/quiz stats` show where the child stands with each lesson, and name stuck groups that have no lesson yet. `/quiz bad <lesson-id>` turns a single lesson off.
 
 ### HTTP API
 
@@ -77,7 +91,7 @@ Requests are also rate-limited per device, separately for reads and writes. Ever
 | `/quiz check` | A random live question with its answer, for spot-checking |
 | `/quiz stats` | How many questions were never asked, asked or retired, and which ones keep going wrong |
 | `/quiz stats <id>` | How often one question was asked, answered cleanly or missed |
-| `/quiz bad <id>` | Pull a question from the bank |
+| `/quiz bad <id>` | Pull a question or a lesson |
 | `/quiz generate` | Write new questions with an LLM: variants of open mistakes and top-ups for subjects running low. One run at a time, at most `quiz.generate_max` questions |
 | `/quiz pending` | Show generated questions waiting for approval, with their answers and one-tap publish/drop buttons per batch |
 | `/quiz publish <batch>`, `/quiz drop <batch>` | Put a pending batch live, or discard it |

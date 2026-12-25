@@ -130,6 +130,9 @@ STATE_LABEL = {"correct": "答对", "exhausted": "答错", "skipped": "跳过",
 TELEGRAM_LIMIT = 4096
 
 
+HELD = "held"
+
+
 def _is_lesson(a: Attempt) -> bool:
     return a.snapshot.get("kind") == LESSON_KIND
 
@@ -517,17 +520,19 @@ class QuizService:
     def _lesson_intro(self, questions: list[Instance], history: list[Attempt],
                       day: date) -> str:
         """Promises only what the follow-up is sure to pay, whichever question it will be."""
-        reward = (f": +{self.cfg.lesson_minutes} min (one slip is OK)"
-                  if self.cfg.lesson_minutes else "")
+        minutes = self.cfg.lesson_minutes
         kinds = {i.kind for i in questions}
         paid = (self._follow_up(questions, history, day)[1] == "fresh"
                 and not any(self._kind_limit_reached(k, day) for k in kinds))
         then = f": +{min(map(self._regular_minutes, kinds))} min" if paid else ""
-        return f"Learn this trick{reward}.\nThen solve one like it{then}."
+        held = (f"\nAnswer that question and this lesson adds +{minutes} min. "
+                "Skip it and the lesson adds nothing." if minutes else "")
+        return (f"Learn this trick{' (one slip is OK)' if minutes else ''}.\n"
+                f"Then solve one like it{then}.{held}")
 
     def _finish_lesson(self, a: Attempt, ctx: QuizContext) -> None:
         wrong, steps = ps.wrong_parts(a), len(a.snapshot["parts"])
-        nominal, credited = (self.cfg.lesson_minutes if wrong <= 1 else 0), 0.0
+        nominal = self.cfg.lesson_minutes if wrong <= 1 else 0
         if wrong > 1:
             outcome = "parts_wrong"
         elif (ctx.now - a.issued_utc).total_seconds() < a.snapshot["min_seconds"]:
@@ -535,17 +540,44 @@ class QuizService:
         elif not nominal:
             outcome = "practice"
         else:
-            credited = ctx.award(a.id, nominal, f"lesson:{a.template_id}")
-            outcome = ("cap_full" if credited <= 0 else "cap" if credited < nominal
-                       else "credited")
+            outcome = HELD
         self.store.update_attempt(
             a.id, state="exhausted" if wrong > 1 else "correct", finished_utc=ctx.now,
-            nominal_minutes=float(nominal), credited_minutes=float(credited), outcome=outcome)
-        title = next((x.title for x in self.lessons if x.id == a.template_id), a.template_id)
-        ctx.notify(f"📘 学完小课「{title}」+{_fmt(credited)} 分钟（{steps} 步对了 {steps - wrong} 步）"
-                   + {"too_fast": "（答得太快，未计入）",
-                      "cap_full": "（今日答题奖励已到上限，未计入）"}.get(outcome, "")
+            nominal_minutes=float(nominal), credited_minutes=0.0, outcome=outcome)
+        ctx.notify(f"📘 学完小课「{self._lesson_title(a)}」（{steps} 步对了 {steps - wrong} 步）"
+                   + {"too_fast": "（答得太快，没有奖励）",
+                      "parts_wrong": "（错了不止一步，没有奖励）",
+                      HELD: f"，做完接下来的同类题再发 +{_fmt(nominal)} 分钟"}.get(outcome, "")
                    + "，接着出一道同类题")
+
+    def _lesson_title(self, a: Attempt) -> str:
+        return next((x.title for x in self.lessons if x.id == a.template_id), a.template_id)
+
+    def _settle_lesson_reward(self, a: Attempt, ctx: QuizContext) -> None:
+        """A finished lesson is paid when the child answers the question that follows it,
+        right or wrong; skipping that question drops the lesson's minutes."""
+        if (a.state not in ("correct", "exhausted", "skipped") or a.tier != "regular"
+                or _is_lesson(a)):
+            return
+        root = self.bank.root(a.template_id)
+        waiting = {x.id for x in self.lessons if root in x.covers}
+        if not waiting:
+            return
+        for held in self.store.attempts_since(a.device, "regular", ALL_TIME):
+            if held.template_id not in waiting or held.outcome != HELD:
+                continue
+            title, nominal = self._lesson_title(held), held.nominal_minutes
+            if a.state == "skipped":
+                self.store.update_attempt(held.id, outcome="forfeited")
+                ctx.notify(f"📘 同类题被跳过，小课「{title}」的 {_fmt(nominal)} 分钟没有发")
+                continue
+            credited = ctx.award(held.id, nominal, f"lesson:{held.template_id}")
+            outcome = ("cap_full" if credited <= 0 else "cap" if credited < nominal
+                       else "credited")
+            self.store.update_attempt(held.id, credited_minutes=float(credited),
+                                      outcome=outcome)
+            ctx.notify(f"📘 同类题做完了，小课「{title}」+{_fmt(credited)} 分钟"
+                       + ("（今日答题奖励已到上限）" if credited < nominal else ""))
 
     def _lesson_news(self, a: Attempt, ctx: QuizContext) -> None:
         """Tell the parents when the attempt that just finished settled a lesson either way."""
@@ -764,6 +796,7 @@ class QuizService:
 
     def _settled(self, device: str, attempt_id: str, ctx: QuizContext) -> AttemptView:
         a = self._owned(device, attempt_id)
+        self._settle_lesson_reward(a, ctx)
         self._lesson_news(a, ctx)
         return self._view(a)
 

@@ -305,11 +305,65 @@ async def test_stuck_child_gets_the_lesson_then_a_paid_question_of_that_kind(tmp
     assert a.template_id == "lesson-g" and v.stage == "parts" and len(v.parts) == 3
     assert "+3 min" in v.passage and "+10 min" in v.passage
     v = await answer_parts(env, v, (True, True, True))
-    assert v.state == "correct" and v.outcome == "credited" and v.credited_minutes == 3
-    assert env.sink.has("学完小课「测试题型」")
+    assert v.state == "correct" and v.outcome == "held" and v.credited_minutes == 0
+    assert env.sink.has("学完小课「测试题型」") and env.quiz_credits() == []
+    lesson_id = v.id
     v, a = await ask(env)
     assert a.template_id == "g"
     assert (await finish(env, v)).credited_minutes == 10
+    paid = env.store.get_attempt(lesson_id)
+    assert paid.outcome == "credited" and paid.credited_minutes == 3
+    assert sorted(c.minutes for c in env.quiz_credits()) == [3, 10]
+    assert env.sink.has("小课「测试题型」+3 分钟")
+
+
+async def exhaust(env, v):
+    for _ in range(env.svc.cfg.numeric_tries):
+        env.clock.advance(seconds=200)
+        v = await env.svc.submit(DEV, v.id, env.wrong(v), env.rev(v.id))
+    return v
+
+
+async def test_lesson_is_paid_for_a_real_try_at_the_question_even_a_wrong_one(tmp_path):
+    env = lesson_env(tmp_path)
+    stick(env)
+    lesson_id = (await learn(env)).id
+    v, _ = await ask(env)
+    assert (await exhaust(env, v)).state == "exhausted"
+    assert env.store.get_attempt(lesson_id).outcome == "credited"
+    assert [c.minutes for c in env.quiz_credits()] == [3]
+
+
+async def test_skipping_the_question_drops_the_lesson_minutes_for_good(tmp_path):
+    env = lesson_env(tmp_path, numeric("f1"))
+    stick(env)
+    lesson_id = (await learn(env)).id
+    v, _ = await ask(env)
+    await env.svc.skip(DEV, v.id, env.rev(v.id))
+    assert env.store.get_attempt(lesson_id).outcome == "forfeited"
+    assert env.sink.has("3 分钟没有发")
+    v, _ = await ask(env)
+    await finish(env, v)
+    assert [c.minutes for c in env.quiz_credits()] == [10]
+
+
+async def test_lesson_minutes_wait_overnight_and_are_paid_once(tmp_path):
+    env = lesson_env(tmp_path)
+    stick(env)
+    lesson_id = (await learn(env)).id
+    await ask(env)
+    env.clock.advance(days=1)
+    assert env.quiz_credits() == []
+    v, a = await ask(env)
+    assert a.template_id == "g"
+    await finish(env, v)
+    assert sorted(c.minutes for c in env.quiz_credits()) == [3, 10]
+    env.clock.advance(days=1)
+    v, a = await ask(env)
+    assert a.template_id == "g"
+    await finish(env, v)
+    assert [c.minutes for c in env.quiz_credits()] == [10]
+    assert env.store.get_attempt(lesson_id).credited_minutes == 3
 
 
 async def test_not_stuck_means_no_lesson(tmp_path):
@@ -323,7 +377,7 @@ async def test_one_wrong_step_still_pays_and_two_do_not(tmp_path):
     env = lesson_env(tmp_path)
     stick(env)
     v = await learn(env, (False, True, True))
-    assert v.outcome == "credited" and v.credited_minutes == 3
+    assert v.outcome == "held" and v.nominal_minutes == 3
     env2 = lesson_env(tmp_path / "b")
     stick(env2)
     v = await learn(env2, (False, False, True))
@@ -710,15 +764,20 @@ async def test_lesson_reward_respects_the_daily_cap(tmp_path):
     env = lesson_env(tmp_path, yaml_text="mode: enforce\nquota:\n  free_minutes: 20\n"
                                          "  daily_cap_minutes: 22\n")
     stick(env)
-    v = await learn(env)
-    assert v.outcome == "cap" and v.credited_minutes == 2
+    lesson_id = (await learn(env)).id
+    v, _ = await ask(env)
+    assert (await exhaust(env, v)).state == "exhausted"
+    paid = env.store.get_attempt(lesson_id)
+    assert paid.outcome == "cap" and paid.credited_minutes == 2
     full = lesson_env(tmp_path / "b", yaml_text="mode: enforce\nquota:\n  free_minutes: 20\n"
                                                 "  daily_cap_minutes: 20\n")
     stick(full)
-    v = await learn(full)
-    assert v.outcome == "cap_full" and v.credited_minutes == 0
-    _, a = await ask(full)
+    lesson_id = (await learn(full)).id
+    v, a = await ask(full)
     assert a.template_id == "g"
+    await finish(full, v)
+    paid = full.store.get_attempt(lesson_id)
+    assert paid.outcome == "cap_full" and paid.credited_minutes == 0
 
 
 async def test_digest_shows_progress_and_stuck_groups_without_a_lesson(tmp_path):

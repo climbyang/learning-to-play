@@ -283,6 +283,7 @@ describe("result", () => {
   });
   it("falls back by state for an unknown outcome", () => {
     expect(outcomeText({ state: "correct", outcome: "weird" })).toMatch(/Great job/);
+    expect(outcomeText({ state: "correct", outcome: "held" })).toMatch(/next question/);
   });
 });
 

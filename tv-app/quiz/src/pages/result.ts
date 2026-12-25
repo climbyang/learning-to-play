@@ -12,6 +12,7 @@ const OUTCOME_TEXT: Record<string, string> = {
   too_fast: "Correct, but that was very quick, so no time was added.",
   lost: "Not this time. You chose a wrong answer earlier, so no time was added.",
   parts_wrong: "Too many parts were wrong, so no time was added.",
+  held: "Well done! Answer the next question to get your time for this lesson.",
   exhausted: "No tries left. Here is the answer.",
   skipped: "Skipped. No time was added.",
   expired: "This challenge has expired.",

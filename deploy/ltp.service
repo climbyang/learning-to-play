@@ -10,6 +10,8 @@ WorkingDirectory=@SERVER_DIR@
 ExecStart=@UV@ run --frozen --no-dev ltp run
 Restart=always
 RestartSec=10
+# uv exits with 143 when systemd stops the service with SIGTERM.
+SuccessExitStatus=143
 Environment=PYTHONUNBUFFERED=1
 
 [Install]

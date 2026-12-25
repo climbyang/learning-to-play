@@ -15,7 +15,7 @@ import { el, type Page } from "./dom";
 import { FocusGrid } from "./focus";
 import { KeyFilter } from "./keys";
 import { renderHome } from "./pages/home";
-import { answeredParts, renderPartFeedback, renderPassage } from "./pages/passage";
+import { answeredParts, renderPartFeedback, renderPassage, tickSkipButton } from "./pages/passage";
 import { renderQuestion, type Entry } from "./pages/question";
 import { renderResult } from "./pages/result";
 import { formatCountdown, renderUnavailable } from "./pages/unavailable";
@@ -38,6 +38,7 @@ const REJECT_NOTICES: Record<string, string> = {
 export class App {
   private screen: Screen = { kind: "loading" };
   private status: StatusView | null = null;
+  private skipReadyAt: Record<string, number> = {};
   private open: AttemptView[] = [];
   private notice: string | null = null;
   private entry: Entry = { key: "", text: "" };
@@ -97,6 +98,7 @@ export class App {
       const open = await this.api.openAttempts();
       this.status = st;
       this.open = open;
+      open.forEach((a) => this.noteSkipWait(a.id, a.skip_wait_s));
       this.notice = null;
       this.setScreen({ kind: "home" });
     } catch (e) {
@@ -181,6 +183,11 @@ export class App {
         this.showNotice(`Please wait ${formatCountdown(e.retryAfter ?? 0)} before trying again.`);
         return;
       }
+      if (e.code === "skip_wait") {
+        if (cur) this.noteSkipWait(cur.id, e.retryAfter ?? 0);
+        this.showNotice("Read the question first. The Skip button shows when you can skip.");
+        return;
+      }
       if (REJECT_NOTICES[e.code]) {
         this.showNotice(REJECT_NOTICES[e.code]);
         return;
@@ -224,7 +231,8 @@ export class App {
   private startTier(tier: Tier): void {
     this.run(async () => {
       const existing = this.open.find((a) => a.tier === tier);
-      this.showAttempt(existing ?? (await this.api.issue(tier)));
+      if (existing) this.showAttempt(existing, false);
+      else this.showAttempt(await this.api.issue(tier));
     });
   }
 
@@ -234,7 +242,12 @@ export class App {
     this.run(async () => this.showAttempt(await call(v)));
   }
 
-  private showAttempt(view: AttemptView): void {
+  private noteSkipWait(id: string, seconds: number | undefined): void {
+    this.skipReadyAt[id] = this.now() + (seconds ?? 0) * 1000;
+  }
+
+  /** `fresh` is false for a view kept from an earlier answer of the server. */
+  private showAttempt(view: AttemptView, fresh = true): void {
     if (view.state !== "issued") {
       this.open = this.open.filter((a) => a.id !== view.id);
     } else {
@@ -245,6 +258,7 @@ export class App {
       this.partsSeen = { id: view.id, count: answeredParts(view) };
     }
     this.notice = null;
+    if (fresh) this.noteSkipWait(view.id, view.skip_wait_s);
     this.setScreen({ kind: "attempt", view });
   }
 
@@ -269,7 +283,14 @@ export class App {
     }
   }
 
-  private buildAttempt(v: AttemptView): Page {
+  private skipWait(): number {
+    const s = this.screen;
+    const readyAt = s.kind === "attempt" ? this.skipReadyAt[s.view.id] ?? 0 : 0;
+    return Math.max(0, Math.ceil((readyAt - this.now()) / 1000));
+  }
+
+  private buildAttempt(shown: AttemptView): Page {
+    const v = { ...shown, skip_wait_s: this.skipWait() };
     if (v.answer_type === "passage") {
       // Feedback for a newly answered part comes first, also when that part settled the set
       // (a word set ends on its last part, so its explanation would otherwise never show).
@@ -320,6 +341,8 @@ export class App {
     const s = this.screen;
     if (s.kind === "unavailable" && s.until !== null && s.reason === "paused") {
       if (this.ticker === null) this.ticker = setInterval(() => this.tick(), 1000);
+    } else if (s.kind === "attempt" && tickSkipButton(this.root, this.skipWait())) {
+      if (this.ticker === null) this.ticker = setInterval(() => this.tick(), 1000);
     } else this.stopTicker();
   }
 
@@ -331,6 +354,10 @@ export class App {
   private tick(): void {
     const s = this.screen;
     const c = this.root.querySelector("#countdown");
+    if (s.kind === "attempt") {
+      if (!tickSkipButton(this.root, this.skipWait())) this.stopTicker();
+      return;
+    }
     if (s.kind !== "unavailable" || s.until === null) return;
     const left = (s.until - this.now()) / 1000;
     if (left <= 0) {

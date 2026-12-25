@@ -157,6 +157,7 @@ def test_yaml_booleans_accepted(tmp_path):
     ("regular_minutes", 0), ("challenge_minutes", -3), ("numeric_tries", 0),
     ("wrong_pause_threshold", 0), ("wrong_pause_minutes", 0),
     ("min_seconds_regular", -1), ("min_seconds_challenge", -1), ("wrong_cooldown_s", -1),
+    ("skip_wait_s", -1),
     ("skips_per_day", -1), ("dedup_days", -1),
     ("port", "abc"), ("port", True), ("regular_minutes", 2.5),
 ])

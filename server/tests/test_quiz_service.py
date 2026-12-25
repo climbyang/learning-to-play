@@ -222,6 +222,28 @@ async def test_fourth_skip_rejected(env):
     assert env.store.get_attempt(v.id).state == "issued"
 
 
+async def test_a_question_cannot_be_skipped_before_it_was_open_long_enough(env):
+    env.svc.cfg = replace(env.svc.cfg, skip_wait_s=20)
+    v = await env.svc.current(DEV, "regular")
+    assert v.skip_wait_s == 20
+    env.clock.advance(seconds=5)
+    with pytest.raises(QuizRejected) as e:
+        await env.svc.skip(DEV, v.id, env.rev(v.id))
+    assert (e.value.code, e.value.retry_after_s) == ("skip_wait", 15)
+    assert env.store.get_attempt(v.id).state == "issued"
+    assert (await env.svc.current(DEV, "regular")).skip_wait_s == 15
+    env.clock.advance(seconds=15)
+    r = await env.svc.skip(DEV, v.id, env.rev(v.id))
+    assert r.state == "skipped" and r.skip_wait_s == 0
+
+
+async def test_no_skips_left_is_said_before_the_wait(env):
+    env.svc.cfg = replace(env.svc.cfg, skip_wait_s=20, skips_per_day=0)
+    v = await env.svc.current(DEV, "regular")
+    with pytest.raises(QuizRejected, match="skip_limit"):
+        await env.svc.skip(DEV, v.id, env.rev(v.id))
+
+
 async def test_skip_of_lost_choice_is_free(env):
     for _ in range(3):
         v = await env.svc.current(DEV, "regular")

@@ -206,7 +206,7 @@ async def test_choice_hints_not_leaking_answer_key(env):
     assert h.status_code == 200
     assert set(h.json()) == {"id", "rev", "tier", "state", "prompt", "figure", "answer_type",
                              "options", "hints", "hints_total", "tries_left", "skips_left",
-                             "outcome", "credited_minutes", "nominal_minutes",
+                             "skip_wait_s", "outcome", "credited_minutes", "nominal_minutes",
                              "explanation", "correct_answer", "passage", "stage", "step",
                              "parts", "vocab", "parts_right", "parts_total"}
     assert h.json()["correct_answer"] is None and h.json()["passage"] is None

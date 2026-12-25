@@ -44,6 +44,7 @@ class QuizSettings:
     numeric_tries: int = 3
     wrong_cooldown_s: int = 60
     skips_per_day: int = 3
+    skip_wait_s: int = 20  # issue -> earliest skip
     wrong_pause_threshold: int = 10
     wrong_pause_minutes: int = 15
     write_rate_per_min: int = 10
@@ -69,7 +70,7 @@ class QuizSettings:
 _QUIZ_INT_KEYS = ("port", "api_version", "regular_minutes", "challenge_minutes",
                   "min_seconds_regular", "min_seconds_challenge", "min_seconds_passage_regular",
                   "min_seconds_passage_challenge", "vocab_cooldown_s", "numeric_tries",
-                  "wrong_cooldown_s", "skips_per_day", "wrong_pause_threshold",
+                  "wrong_cooldown_s", "skips_per_day", "skip_wait_s", "wrong_pause_threshold",
                   "wrong_pause_minutes", "write_rate_per_min", "read_rate_per_min", "dedup_days",
                   "generate_max", "generate_low_water", "lesson_minutes", "lessons_per_day")
 
@@ -171,7 +172,7 @@ def _quiz_tokens(raw: str | None) -> dict[str, str]:
 _QUIZ_INT_MIN = {"min_seconds_regular": 0, "min_seconds_challenge": 0, "wrong_cooldown_s": 0,
                  "min_seconds_passage_regular": 0, "min_seconds_passage_challenge": 0,
                  "vocab_cooldown_s": 0,
-                 "skips_per_day": 0, "dedup_days": 0, "lesson_minutes": 0,
+                 "skips_per_day": 0, "skip_wait_s": 0, "dedup_days": 0, "lesson_minutes": 0,
                  "lessons_per_day": 0}
 _QUIZ_INT_MAX = {"port": 65535, "generate_max": 100}
 

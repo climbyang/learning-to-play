@@ -54,7 +54,7 @@ class PassageEnv(Env):
         cfg.mkdir(parents=True, exist_ok=True)
         (cfg / "settings.yaml").write_text(yaml_text, encoding="utf-8")
         self.settings = load_settings(cfg / "settings.yaml", {})
-        self.qcfg = replace(self.settings.quiz, enabled=True)
+        self.qcfg = replace(self.settings.quiz, enabled=True, skip_wait_s=0)
         self.db = tmp_path / "ltp.db"
         self.bank = QuizBank(instances, [i.template_id for i in instances])
         self.clock = Clock()

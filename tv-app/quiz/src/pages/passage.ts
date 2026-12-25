@@ -57,9 +57,34 @@ export function hintList(v: AttemptView): HTMLElement | null {
 /** Skip button for regular sets only; challenge sets cannot be skipped. */
 export function skipButton(v: AttemptView, row: number, col: number, onSkip: () => void): HTMLButtonElement | null {
   if (v.tier === "challenge") return null;
-  const skip = button("act-skip", `Skip (${v.skips_left} left)`, row, col, onSkip);
+  const label = `Skip (${v.skips_left} left)`;
+  const skip = button("act-skip", label, row, col, onSkip);
+  const wait = v.skip_wait_s ?? 0;
   if (v.skips_left <= 0) skip.disabled = true;
+  else if (wait > 0) {
+    skip.disabled = true;
+    skip.dataset.label = label;
+    skip.textContent = skipWaitLabel(wait);
+  }
   return skip;
+}
+
+export function skipWaitLabel(seconds: number): string {
+  return `Skip in ${seconds}s`;
+}
+
+/** Count a waiting skip button down; at zero it becomes usable. Returns false when none waits. */
+export function tickSkipButton(root: ParentNode, seconds: number): boolean {
+  const skip = root.querySelector<HTMLButtonElement>("#act-skip[data-label]");
+  if (!skip) return false;
+  if (seconds > 0) {
+    skip.textContent = skipWaitLabel(seconds);
+    return true;
+  }
+  skip.textContent = skip.dataset.label ?? "Skip";
+  skip.removeAttribute("data-label");
+  skip.disabled = false;
+  return false;
 }
 
 export function renderPassage(v: AttemptView, act: PassageActions): Page {

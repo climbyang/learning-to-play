@@ -142,6 +142,47 @@ describe("keys and routing", () => {
     expect(root.querySelector(".home")).not.toBeNull();
     expect(api.status).toHaveBeenCalledTimes(2);
   });
+  it("skip button counts down, then can be used", async () => {
+    const api = fakeApi();
+    api.issue.mockResolvedValue(view({ skips_left: 2, skip_wait_s: 3 }));
+    const { app } = await boot(api);
+    key(app, 13);
+    await flush();
+    const skip = () => root.querySelector<HTMLButtonElement>("#act-skip")!;
+    expect(skip().textContent).toBe("Skip in 3s");
+    expect(skip().disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(skip().textContent).toBe("Skip in 2s");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(skip().textContent).toBe("Skip (2 left)");
+    expect(skip().disabled).toBe(false);
+    skip().click();
+    await flush();
+    expect(api.skip).toHaveBeenCalledTimes(1);
+  });
+  it("skip_wait rejection shows a notice and stays on the question", async () => {
+    const api = fakeApi();
+    api.skip.mockRejectedValueOnce(new RejectedError("skip_wait", 7, 409));
+    const { app } = await boot(api);
+    key(app, 13);
+    await flush();
+    root.querySelector<HTMLElement>("#act-skip")!.click();
+    await flush();
+    expect(root.querySelector(".notice")!.textContent).toMatch(/Read the question first/);
+    expect(root.querySelector(".question")).not.toBeNull();
+    const skip = root.querySelector<HTMLButtonElement>("#act-skip")!;
+    expect(skip.disabled).toBe(true);
+    expect(skip.textContent).toBe("Skip in 7s");
+  });
+  it("an open question keeps counting while the home page is shown", async () => {
+    const api = fakeApi();
+    api.openAttempts.mockResolvedValue([view({ skips_left: 2, skip_wait_s: 15 })]);
+    const { app } = await boot(api);
+    await vi.advanceTimersByTimeAsync(10000);
+    key(app, 13);
+    await flush();
+    expect(root.querySelector("#act-skip")!.textContent).toBe("Skip in 5s");
+  });
   it("cooldown rejection shows a notice and stays on the question", async () => {
     const api = fakeApi();
     api.submit.mockRejectedValueOnce(new RejectedError("cooldown", 20, 409));

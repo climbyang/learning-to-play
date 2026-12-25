@@ -1,6 +1,7 @@
 import type { AttemptView } from "../api";
 import { button, el, page, type Page } from "../dom";
 import { renderFigure } from "../figure";
+import { skipButton } from "./passage";
 
 export const MAX_ANSWER_CHARS = 6;
 
@@ -34,11 +35,8 @@ function actionRow(v: AttemptView, row: number, act: QuestionActions, submit: ((
   if (v.hints.length >= v.hints_total) hint.disabled = true;
   bar.appendChild(hint);
   if (submit) bar.appendChild(button("act-submit", "Submit", row, 1, submit));
-  if (v.tier !== "challenge") {
-    const skip = button("act-skip", `Skip (${v.skips_left} left)`, row, 2, act.skip);
-    if (v.skips_left <= 0) skip.disabled = true;
-    bar.appendChild(skip);
-  }
+  const skip = skipButton(v, row, 2, act.skip);
+  if (skip) bar.appendChild(skip);
   return bar;
 }
 

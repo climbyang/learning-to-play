@@ -48,8 +48,8 @@ class QuizUnavailable(Exception):
 
 
 class QuizRejected(Exception):
-    """A request was refused: not_found | cooldown | skip_limit | no_skip_challenge | bad_input
-    | review_required."""
+    """A request was refused: not_found | cooldown | skip_limit | skip_wait | no_skip_challenge
+    | bad_input | review_required."""
 
     def __init__(self, code: str, retry_after_s: int | None = None) -> None:
         super().__init__(code)
@@ -71,6 +71,7 @@ class AttemptView:
     hints_total: int
     tries_left: int | None
     skips_left: int
+    skip_wait_s: int
     outcome: str
     credited_minutes: float
     nominal_minutes: float
@@ -267,6 +268,13 @@ class QuizService:
             raise QuizRejected("not_found")
         return a
 
+    def _skip_wait(self, a: Attempt, now: datetime) -> int:
+        """Seconds until an open regular attempt may be skipped."""
+        if a.state != "issued" or a.tier == "challenge":
+            return 0
+        ready = a.issued_utc + timedelta(seconds=self.cfg.skip_wait_s)
+        return max(0, math.ceil((ready - now).total_seconds()))
+
     def _skips_used(self, device: str, day: date) -> int:
         # A skipped passage always uses a skip, even after a wrong part.
         return sum(1 for a in self._today(device, day)
@@ -290,7 +298,8 @@ class QuizService:
             hints=list(snap["hints"][:a.hints_used]), hints_total=len(snap["hints"]),
             tries_left=(None if choice or passage
                         else max(0, self.cfg.numeric_tries - a.wrong_count)),
-            skips_left=skips_left, outcome=a.outcome,
+            skips_left=skips_left, skip_wait_s=self._skip_wait(a, self.monitor._now()),
+            outcome=a.outcome,
             credited_minutes=a.credited_minutes, nominal_minutes=a.nominal_minutes,
             explanation=snap["explanation"] if terminal and not passage else None,
             correct_answer=a.answer if terminal and not passage else None,
@@ -754,6 +763,8 @@ class QuizService:
             free = a.reward_lost and not ps.is_passage(a)
             if not free and self._skips_used(device, ctx.day) >= self.cfg.skips_per_day:
                 raise QuizRejected("skip_limit")
+            if wait := self._skip_wait(a, ctx.now):
+                raise QuizRejected("skip_wait", wait)
             self.store.update_attempt(a.id, state="skipped", finished_utc=ctx.now)
             return self._settled(device, attempt_id, ctx)
         return await self._write(device, attempt_id, rev, fn)

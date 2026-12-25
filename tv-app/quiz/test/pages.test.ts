@@ -162,6 +162,10 @@ describe("passage", () => {
     expect(used.el.querySelector<HTMLButtonElement>("#act-skip")!.disabled).toBe(true);
     const none = renderPassage(passageView({ hints_total: 0 }), pacts());
     expect(none.el.querySelector<HTMLButtonElement>("#act-hint")!.disabled).toBe(true);
+    const waiting = renderPassage(passageView({ skips_left: 2, skip_wait_s: 9 }), pacts());
+    expect(waiting.el.querySelector<HTMLButtonElement>("#act-skip")!.textContent).toBe("Skip in 9s");
+    const used3 = renderPassage(passageView({ skips_left: 0, skip_wait_s: 9 }), pacts());
+    expect(used3.el.querySelector<HTMLButtonElement>("#act-skip")!.textContent).toBe("Skip (0 left)");
     const ch = renderPassage(passageView({ tier: "challenge", skips_left: 0 }), pacts());
     expect(ch.el.querySelector("#act-skip")).toBeNull();
     expect(ch.el.querySelector("#act-hint")).not.toBeNull();

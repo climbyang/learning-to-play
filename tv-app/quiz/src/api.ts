@@ -36,6 +36,7 @@ export interface AttemptView {
   hints_total: number;
   tries_left: number | null;
   skips_left: number;
+  skip_wait_s?: number;
   outcome: string;
   credited_minutes: number;
   nominal_minutes: number;

@@ -22,9 +22,15 @@ interface ChessSpec {
   fen?: unknown;
 }
 
-// Solid glyphs for both sides; colour comes from fill/stroke so white pieces stay readable.
-const PIECE_GLYPH: Record<string, string> = {
-  k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
+// Pieces are drawn as shapes on a 100x100 grid, because TV fonts draw the chess glyphs inconsistently.
+const PIECE_BASE = "M20 90H80V81H20Z";
+const PIECE_PATH: Record<string, string> = {
+  k: "M45 5H55V12H62V22H55V30H45V22H38V12H45ZM31 81L23 48Q22 32 37 32Q50 32 50 46Q50 32 63 32Q78 32 77 48L69 81Z",
+  q: "M31 81L19 34L35 54L38 24L50 52L62 24L65 54L81 34L69 81ZM19 26a5 5 0 1 0 .01 0ZM38 16a5 5 0 1 0 .01 0ZM62 16a5 5 0 1 0 .01 0ZM81 26a5 5 0 1 0 .01 0Z",
+  r: "M27 16H38V25H45V16H55V25H62V16H73V38H66L69 81H31L34 38H27Z",
+  b: "M50 8a5 5 0 1 0 .01 0ZM50 20Q70 40 60 58H40Q30 40 50 20ZM41 60H59L66 81H34ZM56 32L47 46",
+  n: "M29 81Q30 58 46 50L35 55L23 50L20 40L40 23L41 10L52 19Q78 28 73 81ZM39 33h.01",
+  p: "M50 16a13 13 0 1 0 .01 0ZM39 45H61L58 52Q68 64 71 81H29Q32 64 42 52Z",
 };
 
 /** Board rows from a FEN (rank 8 first), each 8 entries of a piece letter or "". */
@@ -70,11 +76,13 @@ function renderChess(spec: ChessSpec): HTMLElement | null {
       const piece = parsed.rows[row][col];
       if (piece) {
         const white = piece === piece.toUpperCase();
-        root.appendChild(svg("text", {
-          x: x + sq / 2, y: y + sq * 0.8, "text-anchor": "middle", "font-size": sq * 0.85,
-          fill: white ? "#ffffff" : "#111111", stroke: white ? "#111111" : "#ffffff", "stroke-width": 1.5,
-          class: "chess-piece",
-        }, PIECE_GLYPH[piece.toLowerCase()]));
+        root.appendChild(svg("path", {
+          d: PIECE_PATH[piece.toLowerCase()] + PIECE_BASE,
+          transform: `translate(${x} ${y}) scale(${sq / 100})`,
+          fill: white ? "#ffffff" : "#161616", stroke: white ? "#161616" : "#ffffff",
+          "stroke-width": white ? 4.5 : 3, "stroke-linejoin": "round", "stroke-linecap": "round",
+          class: "chess-piece " + (white ? "chess-white" : "chess-black"),
+        }));
       }
     }
   }

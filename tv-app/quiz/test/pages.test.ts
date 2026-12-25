@@ -111,6 +111,10 @@ describe("figure", () => {
     const w = renderFigure(JSON.stringify({ type: "chess", fen: "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1" }))!;
     expect(w.querySelectorAll("rect").length).toBe(64);
     expect(w.querySelectorAll(".chess-piece").length).toBe(6);
+    expect(w.querySelectorAll("text.chess-piece").length).toBe(0);
+    const fills = (cls: string) => [...w.querySelectorAll("path." + cls)].map((p) => p.getAttribute("fill"));
+    expect(fills("chess-white")).toEqual(["#ffffff", "#ffffff"]);
+    expect(fills("chess-black")).toEqual(["#161616", "#161616", "#161616", "#161616"]);
     const labels = (e: HTMLElement) => [...e.querySelectorAll("text:not(.chess-piece)")].map((t) => t.textContent);
     expect(labels(w)[0]).toBe("a");
     const b = renderFigure(JSON.stringify({ type: "chess", fen: "6k1/5ppp/8/8/8/8/8/R5K1 b - - 0 1" }))!;

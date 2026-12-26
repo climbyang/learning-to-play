@@ -1,6 +1,9 @@
+import asyncio
 import json
+import logging
 
 import httpx
+import pytest
 
 from ltp.notify import Command, Reply, TelegramBot, parse_text_command
 
@@ -84,3 +87,45 @@ async def test_offset_passed_to_get_updates():
     rec = Recorder()
     await _bot(rec, {"o": 42}).poll_once(lambda c: None)
     assert rec.calls[0][1]["offset"] == 42
+
+
+SECRET_TOKEN = "123456:SECRET"
+
+
+def _unreachable(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
+
+
+def _secret_bot(handler):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return TelegramBot(SECRET_TOKEN, frozenset({PARENT}), client)
+
+
+async def test_send_failure_is_logged_without_the_bot_token(caplog):
+    caplog.set_level(logging.DEBUG)
+    await _secret_bot(_unreachable).send("hello")
+    assert f"telegram send to {PARENT} failed: ConnectError" in caplog.text
+    assert "SECRET" not in caplog.text
+
+
+async def test_poll_failure_is_logged_without_the_bot_token(caplog, monkeypatch):
+    async def stop_instead_of_waiting(_seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", stop_instead_of_waiting)
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(asyncio.CancelledError):
+        await _secret_bot(_unreachable).poll(lambda c: None)
+    assert "telegram poll error: ConnectError" in caplog.text
+    assert "SECRET" not in caplog.text
+
+
+async def test_api_refusal_keeps_its_description_in_the_log(caplog):
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"ok": False, "error_code": 403,
+                                         "description": "Forbidden: bot was blocked by the user"})
+
+    caplog.set_level(logging.WARNING)
+    await _secret_bot(refuse).send("hello")
+    assert "bot was blocked by the user" in caplog.text
+    assert "SECRET" not in caplog.text

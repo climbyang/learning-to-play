@@ -13,6 +13,15 @@ log = logging.getLogger(__name__)
 Buttons = list[list[tuple[str, str]]]  # rows of (label, callback_data)
 
 
+class TelegramError(RuntimeError):
+    """The Bot API answered and refused the call. Its message never holds the token."""
+
+
+def _describe(exc: Exception) -> str:
+    # Any other error may quote the request URL, and that URL contains the bot token.
+    return str(exc) if isinstance(exc, TelegramError) else type(exc).__name__
+
+
 @dataclass(frozen=True)
 class Command:
     chat_id: int
@@ -72,8 +81,8 @@ class TelegramBot:
         resp = await self._http.post(f"{self._base}/{method}", json=payload, timeout=timeout)
         data = resp.json()
         if not data.get("ok"):
-            raise RuntimeError(f"telegram {method} failed: {data.get('error_code')} "
-                               f"{data.get('description')}")
+            raise TelegramError(f"telegram {method} failed: {data.get('error_code')} "
+                                f"{data.get('description')}")
         return data
 
     async def send_to(self, chat_id: int, text: str, buttons: Buttons | None = None) -> None:
@@ -84,7 +93,7 @@ class TelegramBot:
         try:
             await self._call("sendMessage", payload)
         except Exception as exc:  # never let a notification failure kill the daemon
-            log.warning("telegram send to %s failed: %s", chat_id, exc)
+            log.warning("telegram send to %s failed: %s", chat_id, _describe(exc))
 
     async def send(self, text: str, buttons: Buttons | None = None) -> None:
         for chat_id in sorted(self._allowed):
@@ -103,7 +112,7 @@ class TelegramBot:
             try:
                 await self._call("answerCallbackQuery", {"callback_query_id": cq.get("id")})
             except Exception as exc:
-                log.debug("answerCallbackQuery failed: %s", exc)
+                log.debug("answerCallbackQuery failed: %s", _describe(exc))
             if self._authorized(user_id, chat_id):
                 name, _, arg = str(cq.get("data") or "").partition(":")
                 cmd = Command(int(chat_id), int(user_id), name.lower(), arg)
@@ -150,7 +159,7 @@ class TelegramBot:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.warning("telegram poll error: %s (retry in %.0fs)", exc, backoff)
+                log.warning("telegram poll error: %s (retry in %.0fs)", _describe(exc), backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 120.0)
 

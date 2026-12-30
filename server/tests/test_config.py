@@ -28,6 +28,7 @@ def test_defaults_when_yaml_empty(tmp_path):
     assert s.violation_count == 3
     assert s.violation_window_minutes == 10
     assert s.power_on_debounce_minutes == 5
+    assert s.tv_lost_delay_seconds == 60
     assert s.daily_summary_at == time(20, 0)
     assert str(s.timezone) == "Etc/GMT-10"
     assert "" in s.app_rules

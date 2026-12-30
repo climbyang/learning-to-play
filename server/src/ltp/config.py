@@ -113,6 +113,7 @@ class Settings:
     notify_app_switch: bool
     daily_summary_at: time | None
     power_on_debounce_minutes: float
+    tv_lost_delay_seconds: float
     db_path: Path
     tv_ip: str | None
     tv_client_key: str | None
@@ -317,6 +318,7 @@ def load_settings(yaml_path: Path, env: Mapping[str, str]) -> Settings:
         notify_app_switch=_bool(notify, "app_switch", False),
         daily_summary_at=None if summary is None else _parse_hhmm(summary),
         power_on_debounce_minutes=float(notify.get("power_on_debounce_minutes", 5)),
+        tv_lost_delay_seconds=float(notify.get("tv_lost_delay_seconds", 60)),
         db_path=db_path,
         tv_ip=tv_ip,
         tv_client_key=_env(env, "LG_CLIENT_KEY"),

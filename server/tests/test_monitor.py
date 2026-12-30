@@ -214,9 +214,80 @@ async def test_failed_probe_reconnects_and_stops_counting(env):
     clock.advance(seconds=10)
     await mon.tick()
     assert not tv.state.connected
-    assert sink.has("电视连接中断")
     await watch(mon, clock, 5)
+    assert sink.has("电视连接中断")
     assert used_min(mon, clock) == pytest.approx(1, abs=0.2)
+
+
+def lost_alerts(sink):
+    return [m for m in sink.msgs if "电视连接中断" in m]
+
+
+async def test_brief_drop_is_logged_but_not_alerted(env):
+    mon, tv, sink, clock, store, _ = env
+    await tv.set(app_id=YT)
+    await watch(mon, clock, 1)
+    await tv.set(connected=False)
+    clock.advance(seconds=11)
+    await tv.set(app_id=YT)
+    await watch(mon, clock, 3)
+    assert lost_alerts(sink) == []
+    assert store.count_events("tv_lost", clock() - timedelta(hours=1)) == 1
+
+
+async def test_lasting_drop_is_alerted_once_with_the_time_it_began(env):
+    mon, tv, sink, clock, *_ = env
+    await tv.set(app_id=YT)
+    await watch(mon, clock, 1)
+    await tv.set(connected=False)      # 10:01 local
+    await watch(mon, clock, 50 / 60)
+    assert lost_alerts(sink) == []
+    await watch(mon, clock, 10 / 60)
+    assert len(lost_alerts(sink)) == 1
+    assert "10:01" in lost_alerts(sink)[0] and "YouTube" in lost_alerts(sink)[0]
+    await watch(mon, clock, 5)
+    assert len(lost_alerts(sink)) == 1
+
+
+async def test_each_drop_gets_its_own_wait(env):
+    mon, tv, sink, clock, *_ = env
+    await tv.set(app_id=YT)
+    await watch(mon, clock, 1)
+    await tv.set(connected=False)
+    await watch(mon, clock, 40 / 60)
+    await tv.set(app_id=YT)
+    await tv.set(connected=False)
+    await watch(mon, clock, 50 / 60)
+    assert lost_alerts(sink) == []
+    await watch(mon, clock, 10 / 60)
+    assert len(lost_alerts(sink)) == 1
+
+
+async def test_tv_coming_back_in_standby_cancels_the_alert(env):
+    mon, tv, sink, clock, *_ = env
+    await tv.set(app_id=YT)
+    await watch(mon, clock, 1)
+    await tv.set(connected=False)
+    await tv.set(power_on=False)
+    await watch(mon, clock, 3)
+    assert lost_alerts(sink) == []
+
+
+async def test_lost_alert_survives_a_failing_daily_summary(env):
+    class BrokenQuiz:
+        def daily_digest(self, day):
+            raise RuntimeError("digest failed")
+
+    mon, tv, sink, clock, *_ = env
+    mon.quiz = BrokenQuiz()
+    clock.t = datetime(2026, 11, 18, 9, 59, tzinfo=timezone.utc)  # 19:59 local, summary at 20:00
+    await tv.set(app_id=YT)
+    await tv.set(connected=False)
+    clock.advance(seconds=60)
+    with pytest.raises(RuntimeError):
+        await mon.tick()
+    await watch(mon, clock, 10 / 60)
+    assert len(lost_alerts(sink)) == 1
 
 
 async def test_midnight_resets_quota(env):

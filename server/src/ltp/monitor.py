@@ -104,6 +104,8 @@ class Monitor:
         # Run of back-to-back violations whose repeat messages are being merged.
         # In memory only: a restart mid-run just loses the held-back count.
         self._streak: _Streak | None = None
+        # (when, title) of a dropped connection the parent has not been told about yet.
+        self._unreported_loss: tuple[datetime, str] | None = None
         # The running /quiz generate job, if any (one at a time; it calls a paid LLM API).
         self._gen_task: asyncio.Task | None = None
         # Quiz app to hand over to after a quota close; None when the quiz service is
@@ -313,6 +315,8 @@ class Monitor:
         now = self._now()
         prev, self._state = self._state, state
         actions: list[ActionFn] = []
+        if state.connected:
+            self._unreported_loss = None
         desired = state.app_id if state.active else None
 
         if desired != self._session_app or (desired is not None and self._session_id is None):
@@ -328,9 +332,7 @@ class Monitor:
             self.store.set_kv("last_active_utc", now.isoformat())
             self.store.log_event("tv_off" if state.connected else "tv_lost", prev.app_id, now)
             if not state.connected and self._counts(prev.app_id, now):
-                actions.append(self._send(
-                    f"⚠️ 电视连接中断（当时在看 {self._title(prev.app_id)}）。"
-                    "如果不是关机，可能是电视被断网，断网期间无法计时。"))
+                self._unreported_loss = (now, self._title(prev.app_id))
         if prev.active and not state.active:
             actions += self._end_adult(now, "电视已关")
         if state.active and desired != prev.app_id and self._counts(desired or "", now):
@@ -582,6 +584,18 @@ class Monitor:
         return [self._send(f"🔁 {first:%H:%M}–{last:%H:%M} 又重复打开了 {st.held} 次"
                            f"{off}，已合并为这一条{note}")]
 
+    def _report_loss(self, now: datetime) -> list[ActionFn]:
+        """Tell the parent about a dropped connection that has outlasted the delay."""
+        if self._unreported_loss is None:
+            return []
+        since, title = self._unreported_loss
+        if now - since < timedelta(seconds=self.s.tv_lost_delay_seconds):
+            return []
+        self._unreported_loss = None
+        return [self._send(
+            f"⚠️ 电视连接中断（{self._local(since):%H:%M} 断开，当时在看 {title}）。"
+            "如果不是关机，可能是电视被断网，断网期间无法计时。")]
+
     # -- tick -------------------------------------------------------------
     async def tick(self) -> None:
         if self.tv.state.connected:
@@ -600,6 +614,7 @@ class Monitor:
             actions += self._decide(now)
             actions += self._end_streak(now)
             actions += self._maybe_summary(now)
+            actions += self._report_loss(now)
         await self._execute(actions)
         if self.devmode is not None:
             self.devmode.kick()  # never raises; the check itself runs in its own task

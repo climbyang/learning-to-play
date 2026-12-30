@@ -33,6 +33,7 @@ notify:
   app_switch: false         # message on every app switch (noisy)
   daily_summary_at: "20:00" # null to disable
   power_on_debounce_minutes: 5
+  tv_lost_delay_seconds: 60 # no alert if a dropped TV connection is back by then
 
 tick_seconds: 10
 db_path: data/ltp.db        # relative to server/

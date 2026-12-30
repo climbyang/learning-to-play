@@ -48,6 +48,6 @@ If the key on the TV changes, for example after Developer Mode is reset, fetch i
 
 ## Known limitations
 
-- **The daemon can't act on a TV it can't reach.** If the child disconnects the TV from the network, the daemon can neither count nor enforce. It only sends a "connection lost" alert. A smart plug or a router-level block would be the real hard stop; neither is implemented.
+- **The daemon can't act on a TV it can't reach.** If the child disconnects the TV from the network, the daemon can neither count nor enforce. It only sends a "connection lost" alert, once the TV has been gone for `notify.tv_lost_delay_seconds` (60 by default). Shorter drops, such as the TV restarting its own control service, are only recorded as `tv_lost` events. A smart plug or a router-level block would be the real hard stop; neither is implemented.
 - **Enforcement is reactive.** An app is closed about a second after it opens. Rapid reopening is contained by the "3 reopenings in 10 minutes means power-off" rule, not by blocking.
 - **Standby behaviour varies.** On the tested TV, switching off drops the connection. TVs with "Quick Start+" may keep the connection while in standby; standby doesn't count as play time.
